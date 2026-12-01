@@ -481,6 +481,7 @@
     <addaction name="actionThreshold"/>
     <addaction name="actionOtsu_Threshold"/>
     <addaction name="actionUpper_Threshold"/>
+    <addaction name="actionUpper_Percentile_Threshold"/>
     <addaction name="actionLower_threshold"/>
     <addaction name="separator"/>
     <addaction name="actionMean_Filter"/>
@@ -739,6 +740,21 @@
    </property>
    <property name="statusTip">
     <string>0</string>
+   </property>
+  </action>
+  <action name="actionUpper_Percentile_Threshold">
+   <property name="icon">
+    <iconset resource="icons.qrc">
+     <normaloff>:/icons/icons/threshold_binary.svg</normaloff>:/icons/icons/threshold_binary.svg</iconset>
+   </property>
+   <property name="text">
+    <string>Upper Percentile Threshold...</string>
+   </property>
+   <property name="toolTip">
+    <string>Cap image intensity at the specified upper percentile (0-100)</string>
+   </property>
+   <property name="statusTip">
+    <string>99.5</string>
    </property>
   </action>
   <action name="actionNormalize_Intensity">
