@@ -3109,8 +3109,8 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
     u_I = median(ui_vox);
 }
 // fits the shell vols of src over its mask, the attenuation from its mean b0 (false: fewer than two dwi, no b0, or no attenuation in a
-// core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized 3-component
-// Gamma shell conversion (anisotropic gamma=1, isotropic gamma=2, free-water gamma=1) weighted by (f_ani, f_iso, f_water)/(f_ani+f_iso+f_water)
+// core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized two-branch
+// Gamma shell conversion (gamma=1 shared by anisotropic and free water, gamma=2 isotropic) weighted by (f_ani+f_water, f_iso)/(f_ani+f_iso+f_water)
 bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target,std::vector<tipl::image<3> >* out)
 {
     const auto& dwi = src.src_dwi_data;
@@ -3131,42 +3131,29 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
     if(!target)
         return true;
     auto w = get_outlier_limited_iso(S0.data(),S0.size()); // over the mask, matching fit()
+    // both gamma=1 branches scale by the b-ratio, estimated from the anisotropic core: the free-water u_W is pulled by the CSF noise
+    // floor and partial volume (r = 0.72 with b against 0.99 for u_A) and, ex vivo, by a dark boundary rim
     float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f);
-    // free water scales with the b-value like the tissue; drop it if it strongly contradicts both tissue anchors (e.g., ex vivo dark rim)
-    bool use_w = (target->u_W > 1e-8f && u_W > 1e-8f);
-    float rW = 1.0f;
-    if(use_w)
-    {
-        rW = target->u_W/u_W;
-        float r_lo = std::min(rA,rI),r_hi = std::max(rA,rI);
-        bool opp_dir = (rW > 1.0f && r_hi < 1.0f) || (rW < 1.0f && r_lo > 1.0f);
-        if(opp_dir && (rW > 4.0f*r_hi || rW < 0.25f*r_lo))
-            use_w = false;
-    }
     size_t first = out->size();
     for(auto k : vols) // outside the mask: the unconverted signal
         out->push_back(dwi[k]);
     tipl::par_for(vox.size(),[&](size_t j)
     {
-        // Eq. 6c weights normalized by the non-void sum (zero output where it is zero); without a free-water core, f_water = 0
+        // Eq. 6c weights normalized by the non-void sum (zero output where it is zero)
         float fA,fI,fW,fVoid;
         unmix(m[j],s2[j],S0[j],w[j],fA,fI,fW,fVoid);
-        float fW_eff = use_w ? fW : 0.0f;
-        float fSum = fA+fI+fW_eff;
+        float f1 = fA+fW,fSum = f1+fI;
         if(fSum <= 1e-6f)
         {
             for(size_t k = 0;k < vols.size();++k)
                 (*out)[first+k][vox[j]] = 0.0f;
             return;
         }
-        float wA = fA/fSum,wI = fI/fSum,wW = fW_eff/fSum;
+        float w1 = f1/fSum,w2 = fI/fSum;
         for(size_t k = 0;k < vols.size();++k)
         {
             float S = dwi[vols[k]][vox[j]],a = std::clamp(S*w[j],0.0f,1.0f),r = std::sqrt(a),dI = r+rI*(1.0f-r);
-            float res = wA*S/std::max(a+rA*(1.0f-a),1e-6f) + wI*S/std::max(dI*dI,1e-6f);
-            if(use_w)
-                res += wW*S/std::max(a+rW*(1.0f-a),1e-6f);
-            (*out)[first+k][vox[j]] = res;
+            (*out)[first+k][vox[j]] = w1*S/std::max(a+rA*(1.0f-a),1e-6f) + w2*S/std::max(dI*dI,1e-6f);
         }
     });
     return true;
@@ -3466,7 +3453,7 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
     src_bvalues.swap(bvalues);
     src_bvectors.swap(bvectors);
     update_dwi_sum();
-    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic, isotropic, and free-water attenuation of each shell.";
+    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell.";
     return true;
 }
 // averages QSDR dwi exports (4D nifti with bval/bvec and an mni header) into one SRC: scans with outlying neighboring dwi correlation
@@ -3581,7 +3568,7 @@ bool dwi_average(const std::filesystem::path& out_name,const std::vector<std::fi
 // converts each source SRC to the acquisition of a set of target SRC (single or multishell), saved as <source>.matched.sz in out_dir
 // (empty: the source folder): targets outside the most common shell configuration or with outlying neighboring dwi correlation are
 // ignored (notes: the reason for each target, empty if used); the target b-table takes the b-vectors of the used target with the highest
-// correlation and each shell's anisotropic, isotropic, and free-water attenuation averaged over the used targets; each source is resampled to that target's voxel size,
+// correlation and each shell's anisotropic and isotropic attenuation averaged over the used targets; each source is resampled to that target's voxel size,
 // converted, and saved with that target's recorded b-values
 bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,
                   const std::filesystem::path& out_dir,bool overwrite,std::vector<std::string>& notes,std::string& error_msg)
@@ -3652,12 +3639,12 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
             leader = i;
         avg.resize(models[i].size());
         for(size_t k = 0;k < avg.size();++k)
-            avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I,avg[k].u_W += models[i][k].u_W;
+            avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I;
         ++n;
     }
     tipl::out() << "the target b-table takes the b-vectors of " << targets[leader].filename().u8string() << " and the attenuation of " << n << " targets";
     for(auto& each : avg)
-        each.u_A /= float(n),each.u_I /= float(n),each.u_W /= float(n);
+        each.u_A /= float(n),each.u_I /= float(n);
 
     std::string first; // the acquisition of the first source
     for(size_t i = 0;prog(targets.size()+i,targets.size()+sources.size()) && i < sources.size();++i)
