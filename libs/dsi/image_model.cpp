@@ -3036,7 +3036,7 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
             if(water_core_mask[j])
                 uw_vox.push_back(b0[j]/m[j]-1.0f);
         u_W = median(uw_vox);
-        att_w = u_W > 0.0f ? 1.0f/(1.0f+u_W) : 1e-4f; // 1/eta_water
+        att_w = u_W > 0.0f ? std::max(1.0f/(1.0f+u_W),1e-4f) : 1e-4f; // 1/eta_water
         size_t n_tissue = 0;
         for(size_t j = 0;j < m.size();++j)
             if(att[j] > t_csf && m[j] > B)
@@ -3131,10 +3131,18 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
     if(!target)
         return true;
     auto w = get_outlier_limited_iso(S0.data(),S0.size()); // over the mask, matching fit()
-    float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f),rW = target->u_W/std::max(u_W,1e-8f);
-    // free water scales with the b-value like the tissue; a water "core" scaling the opposite way (ex vivo: no CSF, a dark rim) is dropped,
-    // giving the normalized 2-component (f_ani, f_iso) blend
-    bool use_w = target->u_W > 0.0f && u_W > 1e-8f && (rW-1.0f)*(rA-1.0f) >= 0.0f;
+    float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f);
+    // free water scales with the b-value like the tissue; drop it if it strongly contradicts both tissue anchors (e.g., ex vivo dark rim)
+    bool use_w = (target->u_W > 1e-8f && u_W > 1e-8f);
+    float rW = 1.0f;
+    if(use_w)
+    {
+        rW = target->u_W/u_W;
+        float r_lo = std::min(rA,rI),r_hi = std::max(rA,rI);
+        bool opp_dir = (rW > 1.0f && r_hi < 1.0f) || (rW < 1.0f && r_lo > 1.0f);
+        if(opp_dir && (rW > 4.0f*r_hi || rW < 0.25f*r_lo))
+            use_w = false;
+    }
     size_t first = out->size();
     for(auto k : vols) // outside the mask: the unconverted signal
         out->push_back(dwi[k]);
