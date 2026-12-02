@@ -26,15 +26,16 @@ inline std::vector<double> shell_weights(const std::vector<tipl::vector<3,float>
     return t;
 }
 // the reference levels of a shell (fit; receive-coil shading corrected beforehand by bias_field_correction): free-water level B (S_water),
-// isotropic level I, anisotropic level A, noise variance s0, and the denoised directional spread s_tilde_A of the anisotropic core; with a b0 S0,
-// also S0_water and the core excess attenuations u_A, u_I, u_W (Eq. 5) for 4-component unmixing (f_ani + f_iso + f_water + f_void = 1) and
-// normalized two-branch Gamma shell conversion (gamma=1 shared by anisotropic and free water, gamma=2 isotropic)
+// isotropic level I, anisotropic level A, noise level s_noise, and the soft-thresholded spread s_tilde_A of the anisotropic core; with a b0 S0,
+// also core b0 levels (S0_ani, S0_iso, S0_water) for exact 2x2 linear unmixing (f_ani + f_iso + f_water + f_void = 1) and tissue excess
+// attenuations u_A, u_I (Eq. 5) for normalized two-branch Gamma shell conversion (gamma=1 shared by anisotropic and free water, gamma=2 isotropic)
 struct src_data;
 std::vector<float> get_outlier_limited_iso(const float* iso_ptr,size_t n); // 1/b0, its dark voxels capped (group_connectometry_analysis.cpp)
 struct tissue_model
 {
-    float B = 0.0f,I = 0.0f,A = 0.0f,s0 = 0.0f,s_tilde_A = 0.0f,S0_water = 0.0f;
-    float u_A = 0.0f,u_I = 0.0f,u_W = 0.0f; // the attenuation of the anisotropic, isotropic, and free-water cores (S0/m = 1+u_A, (1+u_I)^2, and 1+u_W)
+    float B = 0.0f,I = 0.0f,A = 0.0f,s_noise = 0.0f,s_tilde_A = 0.0f;
+    float S0_ani = 0.0f,S0_iso = 0.0f,S0_water = 0.0f;
+    float u_A = 0.0f,u_I = 0.0f; // the attenuation of the anisotropic and isotropic cores (S0/m = 1+u_A and (1+u_I)^2)
     float med_mn = 0.0f,t_gm = 0.0f,t_iso = 0.0f; // binary MDM tree thresholds (without b0: in_iso_core for signal drift correction)
     bool has_b0 = false;
     bool in_iso_core(float m,float s2) const
@@ -50,18 +51,15 @@ struct tissue_model
             fVoid = 1.0f;
             return;
         }
-        double w_wiener = std::max(1.0-double(s0)/std::max(double(s2),1e-12),0.0);
-        double s_tilde = w_wiener*std::sqrt(double(s2))*(has_b0 ? double(w0) : 1.0);
+        double s_tilde = std::max(std::sqrt(double(s2))-double(s_noise),0.0)*(has_b0 ? double(w0) : 1.0);
         double fa = std::clamp(s_tilde/std::max(double(s_tilde_A),1e-12),0.0,1.0);
         double fw = 0.0,fi = 0.0;
         if(has_b0)
         {
-            double att = std::clamp(double(m)/std::max(double(b0),1e-6),0.0,1.0);
-            double att_t = fa/(1.0+double(u_A))+(1.0-fa)/((1.0+double(u_I))*(1.0+double(u_I))); // r_t of Eq. 4a from Eq. 5
-            double att_w = u_W > 0.0f ? std::max(1.0/(1.0+double(u_W)),1e-4) : 1e-4;
-            double w_water = std::clamp((att_t-att)/std::max(att_t-att_w,1e-6),0.0,1.0);
-            fw = std::clamp(std::min(w_water*(1.0-fa),std::clamp(double(b0)/std::max(double(S0_water),1e-3),0.0,1.0)),0.0,1.0-fa);
-            fi = std::clamp((double(m)-fa*double(A)-fw*double(B))/std::max(double(I),1e-6),0.0,1.0-fa-fw);
+            double r0 = double(b0)-fa*double(S0_ani),rm = double(m)-fa*double(A);
+            double denom = std::max(double(S0_water)*double(I)-double(B)*double(S0_iso),1e-6);
+            fw = std::clamp((r0*double(I)-rm*double(S0_iso))/denom,0.0,1.0-fa);
+            fi = std::clamp((rm-fw*double(B))/std::max(double(I),1e-6),0.0,1.0-fa-fw);
         }
         else
             fi = std::clamp((double(m)-fa*double(A)-(1.0-fa)*double(B))/std::max(double(I-B),1e-6),0.0,1.0-fa);
@@ -79,7 +77,7 @@ struct tissue_model
         };
         return size_t(std::min_element(shells.begin(),shells.end(),[&](const auto& x,const auto& y){return distance(x) < distance(y);})-shells.begin());
     }
-    // fits the levels to the per-voxel mean m and sample variance s2 of a shell over the brain (with the per-voxel b0, also u_A, u_I, and u_W);
+    // fits the levels to the per-voxel mean m and sample variance s2 of a shell over the brain (with the per-voxel b0, also u_A and u_I);
     // the src version takes the dwi vols of a shell, and with target, out appends the shell converted to its attenuation (image_model.cpp)
     void fit(const std::vector<float>& m,const std::vector<float>& s2,const std::vector<float>& b0 = {});
     bool fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target = nullptr,std::vector<tipl::image<3> >* out = nullptr);
