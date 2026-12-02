@@ -42,7 +42,7 @@ struct tissue_model
     {
         return m > t_gm && std::sqrt(s2)/std::max(m+med_mn,1e-12f) <= t_iso;
     }
-    // four-component signal-fraction unmixing: fA + fI + fW + fVoid = 1 (pass b0 = S0 and w0 = get_outlier_limited_iso(S0) when has_b0)
+    // four-component signal-fraction unmixing: fA + fI + fW + fVoid = 1 (w0 = get_outlier_limited_iso(S0) with b0, else 1)
     void unmix(float m,float s2,float b0,float w0,float& fA,float& fI,float& fW,float& fVoid) const
     {
         if(!(m > 0.0f) || (has_b0 && !(b0 > 0.0f)))
@@ -51,7 +51,7 @@ struct tissue_model
             fVoid = 1.0f;
             return;
         }
-        double s_tilde = std::max(std::sqrt(double(s2))-double(s_noise),0.0)*(has_b0 ? double(w0) : 1.0);
+        double s_tilde = std::max(std::sqrt(double(s2))-double(s_noise),0.0)*double(w0); // Eq. 3 (w0 = 1 without b0)
         double fa = std::clamp(s_tilde/std::max(double(s_tilde_A),1e-12),0.0,1.0);
         double fw = 0.0,fi = 0.0;
         if(has_b0)
