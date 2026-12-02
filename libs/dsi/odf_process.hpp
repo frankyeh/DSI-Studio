@@ -57,8 +57,8 @@ struct tissue_model
         if(has_b0)
         {
             double r0 = double(b0)-fa*double(S0_ani),rm = double(m)-fa*double(A);
-            double denom = std::max(double(S0_water)*double(I)-double(B)*double(S0_iso),1e-6);
-            fw = std::clamp((r0*double(I)-rm*double(S0_iso))/denom,0.0,1.0-fa);
+            double det = double(S0_water)*double(I)-double(B)*double(S0_iso); // > 0 unless the free-water core is degenerate
+            fw = det > 1e-6 ? std::clamp((r0*double(I)-rm*double(S0_iso))/det,0.0,1.0-fa) : 0.0;
             fi = std::clamp((rm-fw*double(B))/std::max(double(I),1e-6),0.0,1.0-fa-fw);
         }
         else
