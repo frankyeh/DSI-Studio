@@ -57,8 +57,7 @@ struct tissue_model
         if(has_b0)
         {
             double att = std::clamp(double(m)/std::max(double(b0),1e-6),0.0,1.0);
-            double dA = std::max(1.0+double(u_A),1e-6),dI = std::max(1.0+double(u_I),1e-6);
-            double att_t = fa/dA+(1.0-fa)/(dI*dI); // r_t of Eq. 4a from Eq. 5
+            double att_t = fa/(1.0+double(u_A))+(1.0-fa)/((1.0+double(u_I))*(1.0+double(u_I))); // r_t of Eq. 4a from Eq. 5
             double att_w = u_W > 0.0f ? std::max(1.0/(1.0+double(u_W)),1e-4) : 1e-4;
             double w_water = std::clamp((att_t-att)/std::max(att_t-att_w,1e-6),0.0,1.0);
             fw = std::clamp(std::min(w_water*(1.0-fa),std::clamp(double(b0)/std::max(double(S0_water),1e-3),0.0,1.0)),0.0,1.0-fa);
