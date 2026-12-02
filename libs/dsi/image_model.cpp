@@ -3131,9 +3131,10 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
     if(!target)
         return true;
     auto w = get_outlier_limited_iso(S0.data(),S0.size()); // over the mask, matching fit()
-    float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f);
-    bool use_w = target->u_W > 0.0f && u_W > 1e-8f;
-    float rW = use_w ? target->u_W/std::max(u_W,1e-8f) : 1.0f;
+    float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f),rW = target->u_W/std::max(u_W,1e-8f);
+    // free water scales with the b-value like the tissue; a water "core" scaling the opposite way (ex vivo: no CSF, a dark rim) is dropped,
+    // giving the normalized 2-component (f_ani, f_iso) blend
+    bool use_w = target->u_W > 0.0f && u_W > 1e-8f && (rW-1.0f)*(rA-1.0f) >= 0.0f;
     size_t first = out->size();
     for(auto k : vols) // outside the mask: the unconverted signal
         out->push_back(dwi[k]);
