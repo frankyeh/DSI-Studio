@@ -2979,9 +2979,10 @@ static float l1_split(std::vector<float> v)
     }
     return 0.5f*(v[best-1]+v[best]);
 }
-// the BAM reference levels of a shell from per-voxel mean m, sample variance s2, and optional b0 S0: 1) free-water core V_water (B, S0_water,
-// u_W) and the parenchyma mask, 2) isotropic core V_iso (noise variance s0, I), 3) Wiener-shrunk S0-normalized directional spread (Eq. 2) and
-// anisotropic core V_ani (A, s_tilde_A), 4) tissue core excess attenuations u_A, u_I (Eq. 5)
+// the WM-first symmetric binary MDM tree reference levels of a shell from per-voxel mean m, sample variance s2, and optional b0 S0:
+// 1) WM vs non-WM on directional index d, 2) GM vs dark inside non-WM on q_iso, 3) isotropic core V_iso inside GM (s0, I),
+// 4) Wiener shrinkage and anisotropic core V_ani inside WM on w*d (A, s_tilde_A), 5-6) downstream free-water leaf V_water inside dark
+// (B = S_water, S0_water, u_W), plus tissue core excess attenuations u_A, u_I (Eq. 5)
 void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>& s2_all,const std::vector<float>& b0_all)
 {
     *this = tissue_model();
@@ -3001,112 +3002,102 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
         }
     if(m.empty())
         return;
+    size_t n = m.size();
     auto select = [&](const std::vector<float>& v,auto in) // the values of v at the voxels in a set
     {
         std::vector<float> r;
-        for(size_t j = 0;j < m.size();++j)
+        for(size_t j = 0;j < n;++j)
             if(in(j))
                 r.push_back(v[j]);
         return r;
     };
-    // 1. free-water core V_water and the shell-invariant parenchyma mask
-    std::vector<float> att;
-    std::vector<unsigned char> tissue_vox(m.size(),0),water_core_mask;
-    float att_w = 0.0f;
+    std::vector<float> s(n),m_norm(n),s_norm(n),d(n),q_iso(n),att;
+    for(size_t j = 0;j < n;++j)
+        s[j] = std::sqrt(s2[j]);
     if(has_b0)
     {
-        att.resize(m.size());
-        for(size_t j = 0;j < m.size();++j)
-            att[j] = std::clamp(m[j]/std::max(b0[j],1e-6f),0.0f,1.0f);
-        float t_s0 = l1_split(b0);
-        auto hi_s0 = [&](size_t j){return b0[j] > t_s0;};
-        float t_csf = l1_split(select(att,hi_s0));
-        auto csf_set = [&](size_t j){return hi_s0(j) && att[j] <= t_csf;};
-        auto csf_att = select(att,csf_set);
-        float t_water = csf_att.size() >= 4 ? l1_split(csf_att) : t_csf;
-        water_core_mask.resize(m.size(),0);
-        for(size_t j = 0;j < m.size();++j)
-            if(csf_set(j) && att[j] <= t_water)
-                water_core_mask[j] = 1;
-        auto water_core = [&](size_t j){return water_core_mask[j] != 0;};
-        B = std::max(median(select(m,water_core)),1e-3f); // S_water
-        S0_water = std::max(median(select(b0,water_core)),1e-3f);
-        std::vector<float> uw_vox;
-        for(size_t j = 0;j < m.size();++j)
-            if(water_core_mask[j])
-                uw_vox.push_back(b0[j]/m[j]-1.0f);
-        u_W = median(uw_vox);
-        att_w = u_W > 0.0f ? std::max(1.0f/(1.0f+u_W),1e-4f) : 1e-4f; // 1/eta_water
-        size_t n_tissue = 0;
-        for(size_t j = 0;j < m.size();++j)
-            if(att[j] > t_csf && m[j] > B)
-                tissue_vox[j] = 1,++n_tissue;
-        if(n_tissue < 100)
+        att.resize(n);
+        for(size_t j = 0;j < n;++j)
         {
-            t_dwi = l1_split(m);
-            for(size_t j = 0;j < m.size();++j)
-                tissue_vox[j] = m[j] > t_dwi ? 1 : 0;
+            att[j] = std::clamp(m[j]/std::max(b0[j],1e-6f),0.0f,1.0f);
+            m_norm[j] = m[j]*w0[j];
+            s_norm[j] = s[j]*w0[j];
+        }
+        med_mn = median(m_norm);
+        for(size_t j = 0;j < n;++j)
+        {
+            d[j] = float(double(s_norm[j])/std::max(double(m_norm[j])+double(med_mn),1e-12));
+            q_iso[j] = std::sqrt(m[j]*m_norm[j]);
         }
     }
     else
     {
-        t_dwi = l1_split(m);
-        for(size_t j = 0;j < m.size();++j)
-            tissue_vox[j] = m[j] > t_dwi ? 1 : 0;
-        auto dark = select(m,[&](size_t j){return !tissue_vox[j];});
-        float t_dark = dark.size() >= 4 ? l1_split(dark) : tipl::min_value(m);
-        B = std::max(median(select(m,[&](size_t j){return m[j] <= t_dark;})),1e-3f);
+        m_norm = m;
+        s_norm = s;
+        med_mn = median(m);
+        for(size_t j = 0;j < n;++j)
+            d[j] = float(double(s[j])/std::max(double(m[j])+double(med_mn),1e-12));
+        q_iso = m;
     }
-    // 2. split s/(m+B) on parenchyma into isotropic and anisotropic sets; V_iso gives the noise variance s0 and I
-    std::vector<float> s(m.size()),d0(m.size());
-    for(size_t j = 0;j < m.size();++j)
-        s[j] = std::sqrt(s2[j]),d0[j] = s[j]/(m[j]+B);
-    auto in_tissue = [&](size_t j){return tissue_vox[j] != 0;};
-    float t_ani = l1_split(select(d0,in_tissue));
-    auto iso_set = [&](size_t j){return in_tissue(j) && d0[j] <= t_ani;};
-    auto ani_set = [&](size_t j){return in_tissue(j) && d0[j] > t_ani;};
-    auto iso_d0 = select(d0,iso_set);
-    t_iso = iso_d0.size() >= 4 ? l1_split(iso_d0) : t_ani;
-    auto iso_core = [&](size_t j){return iso_set(j) && d0[j] <= t_iso;};
+    // Split 1: anisotropic WM vs non-WM on dimensionless directional index d
+    float t_ani = l1_split(d);
+    auto ani_set = [&](size_t j){return d[j] > t_ani;};
+    auto non_ani = [&](size_t j){return !ani_set(j);};
+    // Split 2: isotropic GM vs dark (CSF + signal void) inside non-WM on q_iso
+    auto non_ani_q = select(q_iso,non_ani);
+    t_gm = non_ani_q.size() >= 4 ? l1_split(non_ani_q) : 0.0f;
+    auto gm_set = [&](size_t j){return non_ani(j) && q_iso[j] > t_gm;};
+    auto dark = [&](size_t j){return non_ani(j) && !gm_set(j);};
+    // Split 3: pure isotropic core V_iso inside gm_set -> noise variance s0 and I
+    auto gm_d = select(d,gm_set);
+    t_iso = gm_d.size() >= 4 ? l1_split(gm_d) : t_ani;
+    auto iso_core = [&](size_t j){return gm_set(j) && d[j] <= t_iso;};
     s0 = median(select(s2,iso_core));
     I = median(select(m,iso_core));
-    // 3. Wiener-shrunk S0-normalized directional spread s_tilde (Eq. 2) and CoV d (Eq. 3a); V_ani gives A and s_tilde_A
-    std::vector<float> s_tilde(m.size()),d(m.size());
-    for(size_t j = 0;j < m.size();++j)
+    // Split 4: raw-domain Wiener shrinkage + pure anisotropic core V_ani on w*d inside ani_set -> A and s_tilde_A
+    std::vector<float> s_tilde(n),d_ani(n);
+    for(size_t j = 0;j < n;++j)
     {
         double w_wiener = std::max(1.0-double(s0)/std::max(double(s2[j]),1e-12),0.0);
-        if(has_b0)
-        {
-            double st = w_wiener*(double(s[j])*double(w0[j]));
-            s_tilde[j] = float(st);
-            d[j] = float(st/std::max(double(m[j])*double(w0[j])+double(att_w),1e-12));
-        }
-        else
-        {
-            double st = w_wiener*double(s[j]);
-            s_tilde[j] = float(st);
-            d[j] = float(st/std::max(double(m[j])+double(B),1e-12));
-        }
+        s_tilde[j] = float(w_wiener*double(s_norm[j]));
+        d_ani[j] = float(w_wiener*double(d[j]));
     }
-    auto ani_d = select(d,ani_set);
+    auto ani_d = select(d_ani,ani_set);
     bool split_ani = ani_d.size() >= 4;
-    float t_core = split_ani ? l1_split(ani_d) : 0.0f;
-    auto ani_core = [&](size_t j){return ani_set(j) && (!split_ani || d[j] > t_core);};
+    float t_ani_core = split_ani ? l1_split(ani_d) : 0.0f;
+    auto ani_core = [&](size_t j){return ani_set(j) && (!split_ani || d_ani[j] > t_ani_core);};
     A = median(select(m,ani_core));
     s_tilde_A = std::max(median(select(s_tilde,ani_core)),1e-12f);
-    if(!has_b0)
-        return;
-    // 4. tissue core excess attenuations (Eq. 5): S0/m = 1+u_A (V_ani) and (1+u_I)^2 (V_iso)
-    std::vector<float> ua_vox,ui_vox;
-    for(size_t j = 0;j < m.size();++j)
+    // Splits 5-6: downstream free-water leaf V_water inside dark (zero feedback into V_ani or V_iso) + core excess attenuations (Eq. 5)
+    if(has_b0)
     {
-        if(ani_core(j))
-            ua_vox.push_back(b0[j]/m[j]-1.0f);
-        if(iso_core(j))
-            ui_vox.push_back(std::sqrt(b0[j]/m[j])-1.0f);
+        auto dark_b0 = select(b0,dark);
+        bool split_csf = dark_b0.size() >= 4;
+        float t_csf_s0 = split_csf ? l1_split(dark_b0) : 0.0f;
+        auto csf_set = [&](size_t j){return dark(j) && (!split_csf || b0[j] > t_csf_s0);};
+        auto csf_att = select(att,csf_set);
+        bool split_wat = csf_att.size() >= 4;
+        float t_wat_att = split_wat ? l1_split(csf_att) : 1.0f;
+        auto water_core = [&](size_t j){return csf_set(j) && (!split_wat || att[j] <= t_wat_att);};
+        B = std::max(median(select(m,water_core)),1e-3f); // S_water
+        S0_water = std::max(median(select(b0,water_core)),1e-3f);
+        std::vector<float> ua_vox,ui_vox,uw_vox;
+        for(size_t j = 0;j < n;++j)
+        {
+            float ratio = b0[j]/m[j];
+            if(ani_core(j))
+                ua_vox.push_back(ratio-1.0f);
+            if(iso_core(j))
+                ui_vox.push_back(std::sqrt(ratio)-1.0f);
+            if(water_core(j))
+                uw_vox.push_back(ratio-1.0f);
+        }
+        u_A = median(ua_vox);
+        u_I = median(ui_vox);
+        u_W = median(uw_vox);
     }
-    u_A = median(ua_vox);
-    u_I = median(ui_vox);
+    else
+        B = std::max(median(select(m,dark)),1e-3f);
 }
 // fits the shell vols of src over its mask, the attenuation from its mean b0 (false: fewer than two dwi, no b0, or no attenuation in a
 // core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized two-branch
@@ -3142,18 +3133,11 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
         // Eq. 6c weights normalized by the non-void sum (zero output where it is zero)
         float fA,fI,fW,fVoid;
         unmix(m[j],s2[j],S0[j],w[j],fA,fI,fW,fVoid);
-        float f1 = fA+fW,fSum = f1+fI;
-        if(fSum <= 1e-6f)
-        {
-            for(size_t k = 0;k < vols.size();++k)
-                (*out)[first+k][vox[j]] = 0.0f;
-            return;
-        }
-        float w1 = f1/fSum,w2 = fI/fSum;
+        float fSum = fA+fI+fW,n = fSum > 1e-6f ? 1.0f/fSum : 0.0f;
         for(size_t k = 0;k < vols.size();++k)
         {
             float S = dwi[vols[k]][vox[j]],a = std::clamp(S*w[j],0.0f,1.0f),r = std::sqrt(a),dI = r+rI*(1.0f-r);
-            (*out)[first+k][vox[j]] = w1*S/std::max(a+rA*(1.0f-a),1e-6f) + w2*S/std::max(dI*dI,1e-6f);
+            (*out)[first+k][vox[j]] = n*((fA+fW)*S/std::max(a+rA*(1.0f-a),1e-6f) + fI*S/std::max(dI*dI,1e-6f));
         }
     });
     return true;
