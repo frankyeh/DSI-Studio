@@ -25,32 +25,62 @@ inline std::vector<double> shell_weights(const std::vector<tipl::vector<3,float>
     tipl::multiply_constant(t,1.0/tipl::sum(t));
     return t;
 }
-// the reference levels of a shell (fit; receive-coil shading corrected beforehand by bias_field_correction): the baseline B, isotropic level I, anisotropic level A, anisotropic dispersion d_A, and noise
-// variance s0; they give a voxel's anisotropic fraction from its variance s2 (Eq. 4) and then its isotropic fraction from its mean m (Eq. 5)
+// the reference levels of a shell (fit; receive-coil shading corrected beforehand by bias_field_correction): free-water level B (S_water),
+// isotropic level I, anisotropic level A, noise variance s0, and the denoised directional spread s_tilde_A of the anisotropic core; with a b0 S0,
+// also S0_water and the core excess attenuations u_A, u_I, u_W (Eq. 5) for 4-component unmixing (f_ani + f_iso + f_water + f_void = 1) and
+// normalized 3-component Gamma shell conversion
 struct src_data;
+std::vector<float> get_outlier_limited_iso(const float* iso_ptr,size_t n); // 1/b0, its dark voxels capped (group_connectometry_analysis.cpp)
 struct tissue_model
 {
-    float B = 0.0f,I = 0.0f,A = 0.0f,d_A = 0.0f,s0 = 0.0f;
-    float u_A = 0.0f,u_I = 0.0f; // the attenuation of the anisotropic and isotropic cores (S0/m = 1+u_A and (1+u_I)^2)
-    float t_dwi = 0.0f,t_iso = 0.0f; // the splits of m (DWI-bearing voxels) and of s/(m+B) (the isotropic core)
+    float B = 0.0f,I = 0.0f,A = 0.0f,s0 = 0.0f,s_tilde_A = 0.0f,S0_water = 0.0f;
+    float u_A = 0.0f,u_I = 0.0f,u_W = 0.0f; // the attenuation of the anisotropic, isotropic, and free-water cores (S0/m = 1+u_A, (1+u_I)^2, and 1+u_W)
+    float t_dwi = 0.0f,t_iso = 0.0f; // the splits of m (DWI-bearing voxels without b0) and of s/(m+B) (the isotropic core)
+    bool has_b0 = false;
     bool in_iso_core(float m,float s2) const
     {
         return m > t_dwi && std::sqrt(s2)/(m+B) <= t_iso;
     }
-    float anif(float s2) const // the anisotropic fraction: the noise-subtracted dispersion over that of the pure anisotropic level (linear mixing)
+    // four-component signal-fraction unmixing: fA + fI + fW + fVoid = 1 (pass b0 = S0 and w0 = get_outlier_limited_iso(S0) when has_b0)
+    void unmix(float m,float s2,float b0,float w0,float& fA,float& fI,float& fW,float& fVoid) const
     {
-        return std::clamp(std::sqrt(std::max(s2-s0,0.0f))/std::max(d_A*(A+B),1e-12f),0.0f,1.0f);
-    }
-    float isof(float m,float fA) const // the isotropic fraction, given the anisotropic fraction fA
-    {
-        return std::clamp((m-fA*A-(1.0f-fA)*B)/std::max(I-B,1e-6f),0.0f,1.0f-fA);
+        if(!(m > 0.0f) || (has_b0 && !(b0 > 0.0f)))
+        {
+            fA = fI = fW = 0.0f;
+            fVoid = 1.0f;
+            return;
+        }
+        double w_wiener = std::max(1.0-double(s0)/std::max(double(s2),1e-12),0.0);
+        double s_tilde = w_wiener*std::sqrt(double(s2))*(has_b0 ? double(w0) : 1.0);
+        double fa = std::clamp(s_tilde/std::max(double(s_tilde_A),1e-12),0.0,1.0);
+        double fw = 0.0,fi = 0.0;
+        if(has_b0)
+        {
+            double att = std::clamp(double(m)/std::max(double(b0),1e-6),0.0,1.0);
+            double dA = std::max(1.0+double(u_A),1e-6),dI = std::max(1.0+double(u_I),1e-6);
+            double att_t = fa/dA+(1.0-fa)/(dI*dI); // r_t of Eq. 4a from Eq. 5
+            double att_w = u_W > 0.0f ? 1.0/(1.0+double(u_W)) : 1e-4;
+            double w_water = std::clamp((att_t-att)/std::max(att_t-att_w,1e-6),0.0,1.0);
+            fw = std::clamp(std::min(w_water*(1.0-fa),std::clamp(double(b0)/std::max(double(S0_water),1e-3),0.0,1.0)),0.0,1.0-fa);
+            fi = std::clamp((double(m)-fa*double(A)-fw*double(B))/std::max(double(I),1e-6),0.0,1.0-fa-fw);
+        }
+        else
+            fi = std::clamp((double(m)-fa*double(A)-(1.0-fa)*double(B))/std::max(double(I-B),1e-6),0.0,1.0-fa);
+        fA = float(fa);
+        fI = float(fi);
+        fW = float(fw);
+        fVoid = float(std::clamp(1.0-fa-fi-fw,0.0,1.0));
     }
     size_t nearest(const std::vector<tissue_model>& shells) const // the shell nearest in attenuation (|ln| of the u ratios)
     {
-        auto distance = [&](const tissue_model& t){return std::fabs(std::log(t.u_A/u_A))+std::fabs(std::log(t.u_I/u_I));};
+        auto distance = [&](const tissue_model& t)
+        {
+            return std::fabs(std::log(std::max(t.u_A,1e-8f)/std::max(u_A,1e-8f))) +
+                   std::fabs(std::log(std::max(t.u_I,1e-8f)/std::max(u_I,1e-8f)));
+        };
         return size_t(std::min_element(shells.begin(),shells.end(),[&](const auto& x,const auto& y){return distance(x) < distance(y);})-shells.begin());
     }
-    // fits the levels to the per-voxel mean m and sample variance s2 of a shell over the brain (with the per-voxel b0, also u_A and u_I);
+    // fits the levels to the per-voxel mean m and sample variance s2 of a shell over the brain (with the per-voxel b0, also u_A, u_I, and u_W);
     // the src version takes the dwi vols of a shell, and with target, out appends the shell converted to its attenuation (image_model.cpp)
     void fit(const std::vector<float>& m,const std::vector<float>& s2,const std::vector<float>& b0 = {});
     bool fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target = nullptr,std::vector<tipl::image<3> >* out = nullptr);
@@ -58,15 +88,17 @@ struct tissue_model
 // groups b-values >= 500 into shells, starting a new shell at a b-value more than 100 above the current shell mean (DSI: all b >= 100
 // in one shell; image_model.cpp)
 void group_shells(const std::vector<float>& bvalues,bool dsi,std::vector<int>& shell_id,std::vector<float>& shell_b,std::vector<std::vector<size_t> >& shell_vols);
-// --other_output=anif,isof: each voxel's anisotropic (anif) and isotropic (isof) signal fractions from the mean and variance of each shell,
-// averaged over the shells; the levels are fitted at the end over the mask of the output space (qsdr: the template space)
+// --other_output=anif,isof,waterf,voidf: each voxel's anisotropic (anif), isotropic (isof), free-water (waterf), and void (voidf) signal
+// fractions from the mean, variance, and b0 of each shell, averaged over the shells; fitted at the end over the output-space mask
 class TissueFraction : public BaseProcess{
     std::vector<std::vector<size_t> > shells; // the dwi of each shell with at least two dwi (five or more shells: one DSI shell)
+    std::vector<size_t> b0_vols; // b < 100 volumes used to compute S0
     std::vector<std::vector<float> > m,s2; // the per-voxel mean and sample variance of each shell
+    std::vector<float> b0; // the per-voxel mean b0 (empty if no b0 volume is present)
 public:
     virtual bool needed(Voxel& voxel)
     {
-        return voxel.needs("anif") || voxel.needs("isof");
+        return voxel.needs("anif") || voxel.needs("isof") || voxel.needs("waterf") || voxel.needs("voidf");
     }
     virtual void init(Voxel& voxel)
     {
@@ -76,11 +108,23 @@ public:
         if(shells.size() >= 5)
             group_shells(voxel.bvalues,true,shell_id,shell_b,shells);
         shells.erase(std::remove_if(shells.begin(),shells.end(),[](const auto& each){return each.size() < 2;}),shells.end());
+        b0_vols.clear();
+        for(size_t i = 0;i < voxel.bvalues.size();++i)
+            if(voxel.bvalues[i] < 100.0f)
+                b0_vols.push_back(i);
         m.assign(shells.size(),std::vector<float>(voxel.dim.size()));
         s2 = m;
+        b0.assign(b0_vols.empty() ? 0 : voxel.dim.size(),0.0f);
     }
     virtual void run(Voxel& voxel, VoxelData& data)
     {
+        if(!b0_vols.empty())
+        {
+            double sum = 0.0;
+            for(auto i : b0_vols)
+                sum += data.space[i];
+            b0[data.voxel_index] = float(sum/double(b0_vols.size()));
+        }
         for(size_t k = 0;k < shells.size();++k)
         {
             double sum = 0.0,sum2 = 0.0,n = double(shells[k].size());
@@ -95,25 +139,44 @@ public:
     }
     virtual void end(Voxel& voxel,tipl::io::gz_mat_write& mat_writer)
     {
+        if(shells.empty())
+            return;
         auto vox = tipl::get_sparse_index(voxel.mask);
-        std::vector<float> anif(voxel.dim.size()),isof(voxel.dim.size());
+        std::vector<float> anif(voxel.dim.size()),isof(voxel.dim.size()),waterf(voxel.dim.size()),voidf(voxel.dim.size());
+        std::vector<float> b0k,w(vox.size(),1.0f);
+        if(!b0.empty())
+        {
+            b0k.resize(vox.size());
+            for(size_t j = 0;j < vox.size();++j)
+                b0k[j] = b0[vox[j]];
+            w = get_outlier_limited_iso(b0k.data(),b0k.size());
+        }
+        float inv_shells = 1.0f/float(shells.size());
         for(size_t k = 0;k < shells.size();++k)
         {
             std::vector<float> mk(vox.size()),sk(vox.size());
             for(size_t j = 0;j < vox.size();++j)
                 mk[j] = m[k][vox[j]],sk[j] = s2[k][vox[j]];
             tissue_model t;
-            t.fit(mk,sk);
+            t.fit(mk,sk,b0k);
             for(size_t j = 0;j < vox.size();++j)
-                if(mk[j] > 0.0f)
-                {
-                    float fA = t.anif(sk[j]);
-                    anif[vox[j]] += fA/float(shells.size());
-                    isof[vox[j]] += t.isof(mk[j],fA)/float(shells.size());
-                }
+            {
+                float fA,fI,fW,fVoid;
+                t.unmix(mk[j],sk[j],b0k.empty() ? 0.0f : b0k[j],w[j],fA,fI,fW,fVoid);
+                anif[vox[j]] += fA*inv_shells;
+                isof[vox[j]] += fI*inv_shells;
+                waterf[vox[j]] += fW*inv_shells;
+                voidf[vox[j]] += fVoid*inv_shells;
+            }
         }
-        mat_writer.write<tipl::io::masked_sloped>("anif",anif,voxel.dim.plane_size());
-        mat_writer.write<tipl::io::masked_sloped>("isof",isof,voxel.dim.plane_size());
+        if(voxel.needs("anif"))
+            mat_writer.write<tipl::io::masked_sloped>("anif",anif,voxel.dim.plane_size());
+        if(voxel.needs("isof"))
+            mat_writer.write<tipl::io::masked_sloped>("isof",isof,voxel.dim.plane_size());
+        if(voxel.needs("waterf"))
+            mat_writer.write<tipl::io::masked_sloped>("waterf",waterf,voxel.dim.plane_size());
+        if(voxel.needs("voidf"))
+            mat_writer.write<tipl::io::masked_sloped>("voidf",voidf,voxel.dim.plane_size());
     }
 };
 class BalanceScheme : public BaseProcess{
