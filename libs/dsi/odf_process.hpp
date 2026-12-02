@@ -35,11 +35,11 @@ struct tissue_model
 {
     float B = 0.0f,I = 0.0f,A = 0.0f,s0 = 0.0f,s_tilde_A = 0.0f,S0_water = 0.0f;
     float u_A = 0.0f,u_I = 0.0f,u_W = 0.0f; // the attenuation of the anisotropic, isotropic, and free-water cores (S0/m = 1+u_A, (1+u_I)^2, and 1+u_W)
-    float t_dwi = 0.0f,t_iso = 0.0f; // the splits of m (DWI-bearing voxels without b0) and of s/(m+B) (the isotropic core)
+    float med_mn = 0.0f,t_gm = 0.0f,t_iso = 0.0f; // binary MDM tree thresholds (without b0: in_iso_core for signal drift correction)
     bool has_b0 = false;
     bool in_iso_core(float m,float s2) const
     {
-        return m > t_dwi && std::sqrt(s2)/(m+B) <= t_iso;
+        return m > t_gm && std::sqrt(s2)/std::max(m+med_mn,1e-12f) <= t_iso;
     }
     // four-component signal-fraction unmixing: fA + fI + fW + fVoid = 1 (pass b0 = S0 and w0 = get_outlier_limited_iso(S0) when has_b0)
     void unmix(float m,float s2,float b0,float w0,float& fA,float& fI,float& fW,float& fVoid) const
