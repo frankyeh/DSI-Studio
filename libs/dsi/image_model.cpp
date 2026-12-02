@@ -3008,72 +3008,58 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
                 r.push_back(v[j]);
         return r;
     };
-    std::vector<float> s(n),sig_E(n),q_iso(n),q_ani(n);
+    // Eq. 2: the S0-normalized directional spread sig_E and the tree indices q_iso, q_ani (without b0: drift correction's index)
+    std::vector<float> s(n),sig_E(n),q_iso(m),q_ani(n);
     for(size_t j = 0;j < n;++j)
         s[j] = std::sqrt(s2[j]);
+    float med = median(has_b0 ? b0 : m);
     if(has_b0)
-    {
-        float med_s0 = median(b0);
         for(size_t j = 0;j < n;++j)
-        {
-            float s0_reg = std::max(b0[j]+med_s0,1e-12f);
-            sig_E[j] = s[j]*w0[j];
-            q_iso[j] = m[j]/s0_reg;
-            q_ani[j] = s[j]/s0_reg;
-        }
-    }
+            sig_E[j] = s[j]*w0[j],q_iso[j] = m[j]/(b0[j]+med),q_ani[j] = s[j]/(b0[j]+med);
     else
     {
-        med_mn = median(m);
+        med_mn = med;
         for(size_t j = 0;j < n;++j)
-            sig_E[j] = s[j]/std::max(m[j]+med_mn,1e-12f);
-        q_iso = m;
+            sig_E[j] = s[j]/(m[j]+med);
         q_ani = sig_E;
     }
     // split 1: anisotropic WM vs the rest on sig_E; split 2: isotropic GM vs dark (CSF and signal void) in the rest on q_iso
     float t_ani = l1_split(sig_E);
     auto ani_set = [&](size_t j){return sig_E[j] > t_ani;};
-    auto non_ani = [&](size_t j){return !ani_set(j);};
-    auto non_ani_q = select(q_iso,non_ani);
-    t_gm = non_ani_q.size() >= 4 ? l1_split(non_ani_q) : 0.0f;
-    auto gm_set = [&](size_t j){return non_ani(j) && q_iso[j] > t_gm;};
-    auto dark = [&](size_t j){return non_ani(j) && !gm_set(j);};
+    t_gm = l1_split(select(q_iso,[&](size_t j){return !ani_set(j);}));
+    auto gm_set = [&](size_t j){return !ani_set(j) && q_iso[j] > t_gm;};
+    auto dark = [&](size_t j){return !ani_set(j) && q_iso[j] <= t_gm;};
     // split 3: isotropic core V_iso in GM on lower sig_E -> s_noise and I
-    auto gm_sig = select(sig_E,gm_set);
-    t_iso = gm_sig.size() >= 4 ? l1_split(gm_sig) : t_ani;
+    t_iso = l1_split(select(sig_E,gm_set));
     auto iso_core = [&](size_t j){return gm_set(j) && sig_E[j] <= t_iso;};
     s_noise = median(select(s,iso_core));
     I = median(select(m,iso_core));
-    // split 4: anisotropic core V_ani in WM on upper q_ani (independent of V_iso) -> A; Eq. 3 pure-L1 soft-thresholding -> s_tilde_A
-    auto ani_q = select(q_ani,ani_set);
-    bool split_ani = ani_q.size() >= 4;
-    float t_ani_core = split_ani ? l1_split(ani_q) : 0.0f;
-    auto ani_core = [&](size_t j){return ani_set(j) && (!split_ani || q_ani[j] > t_ani_core);};
-    A = median(select(m,ani_core));
-    std::vector<float> s_tilde(n);
+    // split 4: anisotropic core V_ani in WM on upper q_ani (independent of V_iso) -> A and the soft-thresholded spread s_tilde_A (Eq. 3)
+    float t_ani_core = l1_split(select(q_ani,ani_set));
+    auto ani_core = [&](size_t j){return ani_set(j) && q_ani[j] > t_ani_core;};
+    std::vector<float> st_ani;
     for(size_t j = 0;j < n;++j)
-        s_tilde[j] = std::max(s[j]-s_noise,0.0f)*w0[j];
-    s_tilde_A = std::max(median(select(s_tilde,ani_core)),1e-12f);
+        if(ani_core(j))
+            st_ani.push_back(std::max(s[j]-s_noise,0.0f)*w0[j]);
+    A = median(select(m,ani_core));
+    s_tilde_A = std::max(median(st_ani),1e-12f);
     if(!has_b0)
     {
         B = std::max(median(select(m,dark)),1e-3f);
         return;
     }
     // splits 5-6: free-water core V_water, the high-S0 dark voxels of low attenuation (downstream: no feedback into V_ani or V_iso)
-    S0_iso = median(select(b0,iso_core));
-    S0_ani = median(select(b0,ani_core));
     std::vector<float> att(n);
     for(size_t j = 0;j < n;++j)
-        att[j] = std::clamp(m[j]/std::max(b0[j],1e-6f),0.0f,1.0f);
-    auto dark_b0 = select(b0,dark);
-    bool split_csf = dark_b0.size() >= 4;
-    float t_csf = split_csf ? l1_split(dark_b0) : 0.0f;
-    auto csf_set = [&](size_t j){return dark(j) && (!split_csf || b0[j] > t_csf);};
-    auto csf_att = select(att,csf_set);
-    bool split_wat = csf_att.size() >= 4;
-    float t_water = split_wat ? l1_split(csf_att) : 1.0f;
-    auto water_core = [&](size_t j){return csf_set(j) && (!split_wat || att[j] <= t_water);};
+        att[j] = std::min(m[j]/b0[j],1.0f);
+    float t_csf = l1_split(select(b0,dark));
+    auto csf_set = [&](size_t j){return dark(j) && b0[j] > t_csf;};
+    float t_water = l1_split(select(att,csf_set));
+    auto water_core = [&](size_t j){return csf_set(j) && att[j] <= t_water;};
     B = std::max(median(select(m,water_core)),1e-3f); // S_water
+    // core b0 levels for the 2x2 linear unmixing (Eq. 4)
+    S0_ani = median(select(b0,ani_core));
+    S0_iso = median(select(b0,iso_core));
     S0_water = std::max(median(select(b0,water_core)),1e-3f);
     // tissue core excess attenuations (Eq. 5): S0/m = 1+u_A (V_ani) and (1+u_I)^2 (V_iso)
     std::vector<float> ua_vox,ui_vox;
@@ -3111,8 +3097,8 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
     if(!target)
         return true;
     auto w = get_outlier_limited_iso(S0.data(),S0.size()); // over the mask, matching fit()
-    // both gamma=1 branches scale by the b-ratio, estimated from the anisotropic core: the free-water u_W is pulled by the CSF noise
-    // floor and partial volume (r = 0.72 with b against 0.99 for u_A) and, ex vivo, by a dark boundary rim
+    // both gamma=1 branches scale by the b-ratio, estimated from the anisotropic core: the free-water attenuation is pulled by the CSF
+    // noise floor and partial volume (r = 0.72 with b against 0.99 for u_A) and, ex vivo, by a dark boundary rim
     float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f);
     size_t first = out->size();
     for(auto k : vols) // outside the mask: the unconverted signal
