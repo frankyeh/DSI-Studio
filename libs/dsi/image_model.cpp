@@ -2942,22 +2942,23 @@ static void shell_moments(const std::vector<tipl::image<3> >& dwi,const std::vec
     s2.resize(vox.size());
     tipl::par_for(vox.size(),[&](size_t j)
     {
-        double sum = 0.0,sum2 = 0.0;
+        double sum = 0.0,sum2 = 0.0,n = double(vols.size());
         for(size_t k = 0;k < vols.size();++k)
         {
             double v = dwi[vols[k]][vox[j]]*scale[k];
             sum += v;
             sum2 += v*v;
         }
-        m[j] = float(sum/double(vols.size()));
-        s2[j] = float(std::max(0.0,(sum2-sum*double(m[j]))/double(vols.size()-1)));
+        double mean = sum/n;
+        m[j] = float(mean);
+        s2[j] = float(std::max(0.0,(sum2-sum*mean)/double(vols.size()-1)));
     });
 }
 static float median(std::vector<float> v) // 0 if empty; a copy, as tissue_model::fit passes temporary sets
 {
     return tipl::median(v.begin(),v.end());
 }
-// the threshold of the L1 two-medians split of a 1D set (Eq. 2): sorted values and prefix sums give the cost of every split exactly
+// the threshold of the minimum deviation from median (MDM) split of a 1D set: sorted values and prefix sums give the cost of every split exactly
 static float l1_split(std::vector<float> v)
 {
     if(v.size() < 2)
@@ -2978,18 +2979,25 @@ static float l1_split(std::vector<float> v)
     }
     return 0.5f*(v[best-1]+v[best]);
 }
-// the reference levels of a shell from the per-voxel mean m and sample variance s2 over the brain (voxels with m > 0), each from a
-// median of a set given by L1 two-medians splits: the baseline B, the noise variance s0 and isotropic level I, and the anisotropic
-// level A and dispersion d_A; with the per-voxel b0 S0, also the attenuation summaries u_A and u_I over the anisotropic and isotropic cores
+// the BAM reference levels of a shell from per-voxel mean m, sample variance s2, and optional b0 S0: 1) free-water core V_water (B, S0_water,
+// u_W) and the parenchyma mask, 2) isotropic core V_iso (noise variance s0, I), 3) Wiener-shrunk S0-normalized directional spread (Eq. 2) and
+// anisotropic core V_ani (A, s_tilde_A), 4) tissue core excess attenuations u_A, u_I (Eq. 5)
 void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>& s2_all,const std::vector<float>& b0_all)
 {
-    std::vector<float> m,s2,b0;
+    *this = tissue_model();
+    has_b0 = !b0_all.empty() && b0_all.size() == m_all.size();
+    std::vector<float> w_all = has_b0 ? get_outlier_limited_iso(b0_all.data(),b0_all.size()) : std::vector<float>();
+    std::vector<float> m,s2,b0,w0;
+    m.reserve(m_all.size());
+    s2.reserve(m_all.size());
+    if(has_b0)
+        b0.reserve(m_all.size()),w0.reserve(m_all.size());
     for(size_t i = 0;i < m_all.size();++i)
-        if(m_all[i] > 0.0f)
+        if(m_all[i] > 0.0f && (!has_b0 || b0_all[i] > 0.0f))
         {
             m.push_back(m_all[i]),s2.push_back(s2_all[i]);
-            if(!b0_all.empty())
-                b0.push_back(b0_all[i]);
+            if(has_b0)
+                b0.push_back(b0_all[i]),w0.push_back(w_all[i]);
         }
     if(m.empty())
         return;
@@ -3001,42 +3009,108 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
                 r.push_back(v[j]);
         return r;
     };
-    // the baseline core: the lower split of the lower split of m
-    t_dwi = l1_split(m);
-    auto dark = select(m,[&](size_t j){return m[j] <= t_dwi;});
-    float t_dark = dark.size() >= 4 ? l1_split(dark) : tipl::min_value(m);
-    B = std::max(median(select(m,[&](size_t j){return m[j] <= t_dark;})),1e-3f);
-    // DWI-bearing voxels split by s/(m+B) into isotropic and anisotropic voxels; the isotropic core gives s0 and I
-    std::vector<float> d0(m.size()),d(m.size());
+    // 1. free-water core V_water and the shell-invariant parenchyma mask
+    std::vector<float> att;
+    std::vector<unsigned char> tissue_vox(m.size(),0),water_core_mask;
+    float att_w = 0.0f;
+    if(has_b0)
+    {
+        att.resize(m.size());
+        for(size_t j = 0;j < m.size();++j)
+            att[j] = std::clamp(m[j]/std::max(b0[j],1e-6f),0.0f,1.0f);
+        float t_s0 = l1_split(b0);
+        auto hi_s0 = [&](size_t j){return b0[j] > t_s0;};
+        float t_csf = l1_split(select(att,hi_s0));
+        auto csf_set = [&](size_t j){return hi_s0(j) && att[j] <= t_csf;};
+        auto csf_att = select(att,csf_set);
+        float t_water = csf_att.size() >= 4 ? l1_split(csf_att) : t_csf;
+        water_core_mask.resize(m.size(),0);
+        for(size_t j = 0;j < m.size();++j)
+            if(csf_set(j) && att[j] <= t_water)
+                water_core_mask[j] = 1;
+        auto water_core = [&](size_t j){return water_core_mask[j] != 0;};
+        B = std::max(median(select(m,water_core)),1e-3f); // S_water
+        S0_water = std::max(median(select(b0,water_core)),1e-3f);
+        std::vector<float> uw_vox;
+        for(size_t j = 0;j < m.size();++j)
+            if(water_core_mask[j])
+                uw_vox.push_back(b0[j]/m[j]-1.0f);
+        u_W = median(uw_vox);
+        att_w = u_W > 0.0f ? 1.0f/(1.0f+u_W) : 1e-4f; // 1/eta_water
+        size_t n_tissue = 0;
+        for(size_t j = 0;j < m.size();++j)
+            if(att[j] > t_csf && m[j] > B)
+                tissue_vox[j] = 1,++n_tissue;
+        if(n_tissue < 100)
+        {
+            t_dwi = l1_split(m);
+            for(size_t j = 0;j < m.size();++j)
+                tissue_vox[j] = m[j] > t_dwi ? 1 : 0;
+        }
+    }
+    else
+    {
+        t_dwi = l1_split(m);
+        for(size_t j = 0;j < m.size();++j)
+            tissue_vox[j] = m[j] > t_dwi ? 1 : 0;
+        auto dark = select(m,[&](size_t j){return !tissue_vox[j];});
+        float t_dark = dark.size() >= 4 ? l1_split(dark) : tipl::min_value(m);
+        B = std::max(median(select(m,[&](size_t j){return m[j] <= t_dark;})),1e-3f);
+    }
+    // 2. split s/(m+B) on parenchyma into isotropic and anisotropic sets; V_iso gives the noise variance s0 and I
+    std::vector<float> s(m.size()),d0(m.size());
     for(size_t j = 0;j < m.size();++j)
-        d0[j] = std::sqrt(s2[j])/(m[j]+B);
-    auto dwi = [&](size_t j){return m[j] > t_dwi;};
-    float t_ani = l1_split(select(d0,dwi));
-    t_iso = l1_split(select(d0,[&](size_t j){return dwi(j) && d0[j] <= t_ani;}));
-    auto iso_core = [&](size_t j){return dwi(j) && d0[j] <= t_iso;};
+        s[j] = std::sqrt(s2[j]),d0[j] = s[j]/(m[j]+B);
+    auto in_tissue = [&](size_t j){return tissue_vox[j] != 0;};
+    float t_ani = l1_split(select(d0,in_tissue));
+    auto iso_set = [&](size_t j){return in_tissue(j) && d0[j] <= t_ani;};
+    auto ani_set = [&](size_t j){return in_tissue(j) && d0[j] > t_ani;};
+    auto iso_d0 = select(d0,iso_set);
+    t_iso = iso_d0.size() >= 4 ? l1_split(iso_d0) : t_ani;
+    auto iso_core = [&](size_t j){return iso_set(j) && d0[j] <= t_iso;};
     s0 = median(select(s2,iso_core));
     I = median(select(m,iso_core));
-    // the anisotropic core, the upper split of the noise-subtracted normalized dispersion d, gives both A and d_A
+    // 3. Wiener-shrunk S0-normalized directional spread s_tilde (Eq. 2) and CoV d (Eq. 3a); V_ani gives A and s_tilde_A
+    std::vector<float> s_tilde(m.size()),d(m.size());
     for(size_t j = 0;j < m.size();++j)
-        d[j] = std::sqrt(std::max(s2[j]-s0,0.0f))/(m[j]+B);
-    auto ani = [&](size_t j){return dwi(j) && d0[j] > t_ani;};
-    float t_core = l1_split(select(d,ani));
-    auto ani_core = [&](size_t j){return ani(j) && d[j] > t_core;};
+    {
+        double w_wiener = std::max(1.0-double(s0)/std::max(double(s2[j]),1e-12),0.0);
+        if(has_b0)
+        {
+            double st = w_wiener*(double(s[j])*double(w0[j]));
+            s_tilde[j] = float(st);
+            d[j] = float(st/std::max(double(m[j])*double(w0[j])+double(att_w),1e-12));
+        }
+        else
+        {
+            double st = w_wiener*double(s[j]);
+            s_tilde[j] = float(st);
+            d[j] = float(st/std::max(double(m[j])+double(B),1e-12));
+        }
+    }
+    auto ani_d = select(d,ani_set);
+    bool split_ani = ani_d.size() >= 4;
+    float t_core = split_ani ? l1_split(ani_d) : 0.0f;
+    auto ani_core = [&](size_t j){return ani_set(j) && (!split_ani || d[j] > t_core);};
     A = median(select(m,ani_core));
-    d_A = median(select(d,ani_core));
-    if(b0.empty())
+    s_tilde_A = std::max(median(select(s_tilde,ani_core)),1e-12f);
+    if(!has_b0)
         return;
-    // S0/m = 1+u_A in the anisotropic core and (1+u_I)^2 in the isotropic core, u growing with the b-value
+    // 4. tissue core excess attenuations (Eq. 5): S0/m = 1+u_A (V_ani) and (1+u_I)^2 (V_iso)
+    std::vector<float> ua_vox,ui_vox;
     for(size_t j = 0;j < m.size();++j)
-        b0[j] /= m[j];
-    u_A = median(select(b0,ani_core))-1.0f;
-    u_I = std::sqrt(median(select(b0,iso_core)))-1.0f;
+    {
+        if(ani_core(j))
+            ua_vox.push_back(b0[j]/m[j]-1.0f);
+        if(iso_core(j))
+            ui_vox.push_back(std::sqrt(b0[j]/m[j])-1.0f);
+    }
+    u_A = median(ua_vox);
+    u_I = median(ui_vox);
 }
-std::vector<float> get_outlier_limited_iso(const float* iso_ptr,size_t n); // 1/b0, its dark voxels capped (group_connectometry_analysis.cpp)
 // fits the shell vols of src over its mask, the attenuation from its mean b0 (false: fewer than two dwi, no b0, or no attenuation in a
-// core, e.g., a mislabeled b0); with target, out
-// appends the shell converted to the target's attenuation: a signal S at attenuation a = S/S0 (in [0,1]) becomes S/(a+rho_A(1-a)) as
-// anisotropic and S/(sqrt(a)+rho_I(1-sqrt(a)))^2 as isotropic signal, rho the target-to-source ratio of u, mixed by the voxel's f_A
+// core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized 3-component
+// Gamma shell conversion (anisotropic gamma=1, isotropic gamma=2, free-water gamma=1) weighted by (f_ani, f_iso, f_water)/(f_ani+f_iso+f_water)
 bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target,std::vector<tipl::image<3> >* out)
 {
     const auto& dwi = src.src_dwi_data;
@@ -3056,18 +3130,34 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
         return false;
     if(!target)
         return true;
-    auto w = get_outlier_limited_iso(&b0[0][0],b0[0].size());
-    float rA = target->u_A/u_A,rI = target->u_I/u_I;
+    auto w = get_outlier_limited_iso(S0.data(),S0.size()); // over the mask, matching fit()
+    float rA = target->u_A/std::max(u_A,1e-8f),rI = target->u_I/std::max(u_I,1e-8f);
+    bool use_w = target->u_W > 0.0f && u_W > 1e-8f;
+    float rW = use_w ? target->u_W/std::max(u_W,1e-8f) : 1.0f;
     size_t first = out->size();
     for(auto k : vols) // outside the mask: the unconverted signal
         out->push_back(dwi[k]);
     tipl::par_for(vox.size(),[&](size_t j)
     {
-        float fA = anif(s2[j]);
+        // Eq. 6c weights normalized by the non-void sum (zero output where it is zero); without a free-water core, f_water = 0
+        float fA,fI,fW,fVoid;
+        unmix(m[j],s2[j],S0[j],w[j],fA,fI,fW,fVoid);
+        float fW_eff = use_w ? fW : 0.0f;
+        float fSum = fA+fI+fW_eff;
+        if(fSum <= 1e-6f)
+        {
+            for(size_t k = 0;k < vols.size();++k)
+                (*out)[first+k][vox[j]] = 0.0f;
+            return;
+        }
+        float wA = fA/fSum,wI = fI/fSum,wW = fW_eff/fSum;
         for(size_t k = 0;k < vols.size();++k)
         {
-            float S = dwi[vols[k]][vox[j]],a = std::clamp(S*w[vox[j]],0.0f,1.0f),r = std::sqrt(a),dI = r+rI*(1.0f-r);
-            (*out)[first+k][vox[j]] = fA*S/(a+rA*(1.0f-a))+(1.0f-fA)*S/(dI*dI);
+            float S = dwi[vols[k]][vox[j]],a = std::clamp(S*w[j],0.0f,1.0f),r = std::sqrt(a),dI = r+rI*(1.0f-r);
+            float res = wA*S/std::max(a+rA*(1.0f-a),1e-6f) + wI*S/std::max(dI*dI,1e-6f);
+            if(use_w)
+                res += wW*S/std::max(a+rW*(1.0f-a),1e-6f);
+            (*out)[first+k][vox[j]] = res;
         }
     });
     return true;
@@ -3367,7 +3457,7 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
     src_bvalues.swap(bvalues);
     src_bvectors.swap(bvectors);
     update_dwi_sum();
-    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell.";
+    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic, isotropic, and free-water attenuation of each shell.";
     return true;
 }
 // averages QSDR dwi exports (4D nifti with bval/bvec and an mni header) into one SRC: scans with outlying neighboring dwi correlation
@@ -3482,7 +3572,7 @@ bool dwi_average(const std::filesystem::path& out_name,const std::vector<std::fi
 // converts each source SRC to the acquisition of a set of target SRC (single or multishell), saved as <source>.matched.sz in out_dir
 // (empty: the source folder): targets outside the most common shell configuration or with outlying neighboring dwi correlation are
 // ignored (notes: the reason for each target, empty if used); the target b-table takes the b-vectors of the used target with the highest
-// correlation and each shell's anisotropic and isotropic attenuation averaged over the used targets; each source is resampled to that target's voxel size,
+// correlation and each shell's anisotropic, isotropic, and free-water attenuation averaged over the used targets; each source is resampled to that target's voxel size,
 // converted, and saved with that target's recorded b-values
 bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,
                   const std::filesystem::path& out_dir,bool overwrite,std::vector<std::string>& notes,std::string& error_msg)
@@ -3553,12 +3643,12 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
             leader = i;
         avg.resize(models[i].size());
         for(size_t k = 0;k < avg.size();++k)
-            avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I;
+            avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I,avg[k].u_W += models[i][k].u_W;
         ++n;
     }
     tipl::out() << "the target b-table takes the b-vectors of " << targets[leader].filename().u8string() << " and the attenuation of " << n << " targets";
     for(auto& each : avg)
-        each.u_A /= float(n),each.u_I /= float(n);
+        each.u_A /= float(n),each.u_I /= float(n),each.u_W /= float(n);
 
     std::string first; // the acquisition of the first source
     for(size_t i = 0;prog(targets.size()+i,targets.size()+sources.size()) && i < sources.size();++i)
@@ -4002,7 +4092,7 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
     {
         voxel.method_id = 4;
         voxel.dti_ignore_high_b = is_human_data;
-        voxel.other_output = "fa,md,rd,anif,isof";
+        voxel.other_output = "fa,md,rd,anif,isof,waterf,voidf";
         voxel.param[0] = tipl::max_value(src_bvalues) < 5000.0f ? voxel.param[0] : get_optimal_L();
         voxel.r2_weighted = false;
         if(is_human_data)
