@@ -28,7 +28,7 @@ inline std::vector<double> shell_weights(const std::vector<tipl::vector<3,float>
 // the reference levels of a shell (fit; receive-coil shading corrected beforehand by bias_field_correction): free-water level B (S_water),
 // isotropic level I, anisotropic level A, noise variance s0, and the denoised directional spread s_tilde_A of the anisotropic core; with a b0 S0,
 // also S0_water and the core excess attenuations u_A, u_I, u_W (Eq. 5) for 4-component unmixing (f_ani + f_iso + f_water + f_void = 1) and
-// normalized 3-component Gamma shell conversion
+// normalized two-branch Gamma shell conversion (gamma=1 shared by anisotropic and free water, gamma=2 isotropic)
 struct src_data;
 std::vector<float> get_outlier_limited_iso(const float* iso_ptr,size_t n); // 1/b0, its dark voxels capped (group_connectometry_analysis.cpp)
 struct tissue_model
