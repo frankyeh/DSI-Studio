@@ -2979,10 +2979,10 @@ static float l1_split(std::vector<float> v)
     }
     return 0.5f*(v[best-1]+v[best]);
 }
-// the WM-first symmetric binary MDM tree reference levels of a shell from per-voxel mean m, sample variance s2, and optional b0 S0:
-// 1) WM vs non-WM on directional index d, 2) GM vs dark inside non-WM on q_iso, 3) isotropic core V_iso inside GM (s0, I),
-// 4) Wiener shrinkage and anisotropic core V_ani inside WM on w*d (A, s_tilde_A), 5-6) downstream free-water leaf V_water inside dark
-// (B = S_water, S0_water, u_W), plus tissue core excess attenuations u_A, u_I (Eq. 5)
+// the pure-L1 decoupled WM-first binary MDM tree reference levels of a shell from per-voxel mean m, sample variance s2, and optional b0 S0:
+// 1) WM vs non-WM on sig_E, 2) GM vs dark inside non-WM on q_iso, 3) V_iso inside GM on lower sig_E (s_noise, I, S0_iso),
+// 4) V_ani inside WM on upper q_ani (A, S0_ani; independent of V_iso) + pure-L1 soft-thresholding s_tilde_A (Eq. 3),
+// 5-6) downstream V_water inside dark (B = S_water, S0_water), plus tissue core excess attenuations u_A, u_I (Eq. 5)
 void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>& s2_all,const std::vector<float>& b0_all)
 {
     *this = tissue_model();
@@ -3008,35 +3008,51 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
                 r.push_back(v[j]);
         return r;
     };
-    // the S0-normalized directional index d and the gray-matter brightness q_iso = Smean/sqrt(S0)
-    std::vector<float> m_norm(n),d(n),q_iso(n);
+    std::vector<float> s(n),sig_E(n),q_iso(n),q_ani(n);
     for(size_t j = 0;j < n;++j)
-        m_norm[j] = m[j]*w0[j];
-    med_mn = median(m_norm);
-    for(size_t j = 0;j < n;++j)
-        d[j] = std::sqrt(s2[j])*w0[j]/(m_norm[j]+med_mn),q_iso[j] = std::sqrt(m[j]*m_norm[j]);
-    // split 1: anisotropic WM vs the rest on d; split 2: isotropic GM vs dark (CSF and signal void) in the rest on q_iso
-    float t_ani = l1_split(d);
-    auto ani_set = [&](size_t j){return d[j] > t_ani;};
-    t_gm = l1_split(select(q_iso,[&](size_t j){return !ani_set(j);}));
-    auto gm_set = [&](size_t j){return !ani_set(j) && q_iso[j] > t_gm;};
-    auto dark = [&](size_t j){return !ani_set(j) && q_iso[j] <= t_gm;};
-    // split 3: isotropic core V_iso in GM -> noise variance s0 and I
-    t_iso = l1_split(select(d,gm_set));
-    auto iso_core = [&](size_t j){return gm_set(j) && d[j] <= t_iso;};
-    s0 = median(select(s2,iso_core));
-    I = median(select(m,iso_core));
-    // split 4: Wiener-shrunk spread s_tilde (Eq. 2) and anisotropic core V_ani in WM on the shrunk d -> A and s_tilde_A
-    std::vector<float> s_tilde(n),d_ani(n);
-    for(size_t j = 0;j < n;++j)
+        s[j] = std::sqrt(s2[j]);
+    if(has_b0)
     {
-        float w = std::max(1.0f-s0/std::max(s2[j],1e-12f),0.0f);
-        s_tilde[j] = w*std::sqrt(s2[j])*w0[j];
-        d_ani[j] = w*d[j];
+        float med_s0 = median(b0);
+        for(size_t j = 0;j < n;++j)
+        {
+            float s0_reg = std::max(b0[j]+med_s0,1e-12f);
+            sig_E[j] = s[j]*w0[j];
+            q_iso[j] = m[j]/s0_reg;
+            q_ani[j] = s[j]/s0_reg;
+        }
     }
-    float t_ani_core = l1_split(select(d_ani,ani_set));
-    auto ani_core = [&](size_t j){return ani_set(j) && d_ani[j] > t_ani_core;};
+    else
+    {
+        med_mn = median(m);
+        for(size_t j = 0;j < n;++j)
+            sig_E[j] = s[j]/std::max(m[j]+med_mn,1e-12f);
+        q_iso = m;
+        q_ani = sig_E;
+    }
+    // split 1: anisotropic WM vs the rest on sig_E; split 2: isotropic GM vs dark (CSF and signal void) in the rest on q_iso
+    float t_ani = l1_split(sig_E);
+    auto ani_set = [&](size_t j){return sig_E[j] > t_ani;};
+    auto non_ani = [&](size_t j){return !ani_set(j);};
+    auto non_ani_q = select(q_iso,non_ani);
+    t_gm = non_ani_q.size() >= 4 ? l1_split(non_ani_q) : 0.0f;
+    auto gm_set = [&](size_t j){return non_ani(j) && q_iso[j] > t_gm;};
+    auto dark = [&](size_t j){return non_ani(j) && !gm_set(j);};
+    // split 3: isotropic core V_iso in GM on lower sig_E -> s_noise and I
+    auto gm_sig = select(sig_E,gm_set);
+    t_iso = gm_sig.size() >= 4 ? l1_split(gm_sig) : t_ani;
+    auto iso_core = [&](size_t j){return gm_set(j) && sig_E[j] <= t_iso;};
+    s_noise = median(select(s,iso_core));
+    I = median(select(m,iso_core));
+    // split 4: anisotropic core V_ani in WM on upper q_ani (independent of V_iso) -> A; Eq. 3 pure-L1 soft-thresholding -> s_tilde_A
+    auto ani_q = select(q_ani,ani_set);
+    bool split_ani = ani_q.size() >= 4;
+    float t_ani_core = split_ani ? l1_split(ani_q) : 0.0f;
+    auto ani_core = [&](size_t j){return ani_set(j) && (!split_ani || q_ani[j] > t_ani_core);};
     A = median(select(m,ani_core));
+    std::vector<float> s_tilde(n);
+    for(size_t j = 0;j < n;++j)
+        s_tilde[j] = std::max(s[j]-s_noise,0.0f)*w0[j];
     s_tilde_A = std::max(median(select(s_tilde,ani_core)),1e-12f);
     if(!has_b0)
     {
@@ -3044,17 +3060,23 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
         return;
     }
     // splits 5-6: free-water core V_water, the high-S0 dark voxels of low attenuation (downstream: no feedback into V_ani or V_iso)
+    S0_iso = median(select(b0,iso_core));
+    S0_ani = median(select(b0,ani_core));
     std::vector<float> att(n);
     for(size_t j = 0;j < n;++j)
-        att[j] = std::min(m[j]/b0[j],1.0f);
-    float t_csf = l1_split(select(b0,dark));
-    auto csf_set = [&](size_t j){return dark(j) && b0[j] > t_csf;};
-    float t_water = l1_split(select(att,csf_set));
-    auto water_core = [&](size_t j){return csf_set(j) && att[j] <= t_water;};
+        att[j] = std::clamp(m[j]/std::max(b0[j],1e-6f),0.0f,1.0f);
+    auto dark_b0 = select(b0,dark);
+    bool split_csf = dark_b0.size() >= 4;
+    float t_csf = split_csf ? l1_split(dark_b0) : 0.0f;
+    auto csf_set = [&](size_t j){return dark(j) && (!split_csf || b0[j] > t_csf);};
+    auto csf_att = select(att,csf_set);
+    bool split_wat = csf_att.size() >= 4;
+    float t_water = split_wat ? l1_split(csf_att) : 1.0f;
+    auto water_core = [&](size_t j){return csf_set(j) && (!split_wat || att[j] <= t_water);};
     B = std::max(median(select(m,water_core)),1e-3f); // S_water
     S0_water = std::max(median(select(b0,water_core)),1e-3f);
-    // core excess attenuations (Eq. 5): S0/m = 1+u_A (V_ani), (1+u_I)^2 (V_iso), 1+u_W (V_water)
-    std::vector<float> ua_vox,ui_vox,uw_vox;
+    // tissue core excess attenuations (Eq. 5): S0/m = 1+u_A (V_ani) and (1+u_I)^2 (V_iso)
+    std::vector<float> ua_vox,ui_vox;
     for(size_t j = 0;j < n;++j)
     {
         float ratio = b0[j]/m[j];
@@ -3062,12 +3084,9 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
             ua_vox.push_back(ratio-1.0f);
         if(iso_core(j))
             ui_vox.push_back(std::sqrt(ratio)-1.0f);
-        if(water_core(j))
-            uw_vox.push_back(ratio-1.0f);
     }
     u_A = median(ua_vox);
     u_I = median(ui_vox);
-    u_W = median(uw_vox);
 }
 // fits the shell vols of src over its mask, the attenuation from its mean b0 (false: fewer than two dwi, no b0, or no attenuation in a
 // core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized two-branch
