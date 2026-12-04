@@ -88,6 +88,7 @@ void group_shells(const std::vector<float>& bvalues,bool dsi,std::vector<int>& s
 // --other_output=anif,isof,waterf,voidf: each voxel's anisotropic (anif), isotropic (isof), free-water (waterf), and void (voidf) signal
 // fractions from the mean, variance, and b0 of each shell, averaged over the shells; fitted at the end over the output-space mask
 class TissueFraction : public BaseProcess{
+    static constexpr const char* names[4] = {"anif","isof","waterf","voidf"};
     std::vector<std::vector<size_t> > shells; // the dwi of each shell with at least two dwi (five or more shells: one DSI shell)
     std::vector<size_t> b0_vols; // b < 100 volumes used to compute S0
     std::vector<std::vector<float> > m,s2; // the per-voxel mean and sample variance of each shell
@@ -95,7 +96,7 @@ class TissueFraction : public BaseProcess{
 public:
     virtual bool needed(Voxel& voxel)
     {
-        return voxel.needs("anif") || voxel.needs("isof") || voxel.needs("waterf") || voxel.needs("voidf");
+        return std::any_of(names,names+4,[&](const char* name){return voxel.needs(name);});
     }
     virtual void init(Voxel& voxel)
     {
@@ -139,7 +140,7 @@ public:
         if(shells.empty())
             return;
         auto vox = tipl::get_sparse_index(voxel.mask);
-        std::vector<float> anif(voxel.dim.size()),isof(voxel.dim.size()),waterf(voxel.dim.size()),voidf(voxel.dim.size());
+        std::vector<std::vector<float> > out(4,std::vector<float>(voxel.dim.size()));
         std::vector<float> b0k,w(vox.size(),1.0f);
         if(!b0.empty())
         {
@@ -158,22 +159,15 @@ public:
             t.fit(mk,sk,b0k);
             for(size_t j = 0;j < vox.size();++j)
             {
-                float fA,fI,fW,fVoid;
-                t.unmix(mk[j],sk[j],b0k.empty() ? 0.0f : b0k[j],w[j],fA,fI,fW,fVoid);
-                anif[vox[j]] += fA*inv_shells;
-                isof[vox[j]] += fI*inv_shells;
-                waterf[vox[j]] += fW*inv_shells;
-                voidf[vox[j]] += fVoid*inv_shells;
+                float f[4];
+                t.unmix(mk[j],sk[j],b0k.empty() ? 0.0f : b0k[j],w[j],f[0],f[1],f[2],f[3]);
+                for(int i = 0;i < 4;++i)
+                    out[i][vox[j]] += f[i]*inv_shells;
             }
         }
-        if(voxel.needs("anif"))
-            mat_writer.write<tipl::io::masked_sloped>("anif",anif,voxel.dim.plane_size());
-        if(voxel.needs("isof"))
-            mat_writer.write<tipl::io::masked_sloped>("isof",isof,voxel.dim.plane_size());
-        if(voxel.needs("waterf"))
-            mat_writer.write<tipl::io::masked_sloped>("waterf",waterf,voxel.dim.plane_size());
-        if(voxel.needs("voidf"))
-            mat_writer.write<tipl::io::masked_sloped>("voidf",voidf,voxel.dim.plane_size());
+        for(int i = 0;i < 4;++i)
+            if(voxel.needs(names[i]))
+                mat_writer.write<tipl::io::masked_sloped>(names[i],out[i],voxel.dim.plane_size());
     }
 };
 class BalanceScheme : public BaseProcess{
