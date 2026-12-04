@@ -35,7 +35,9 @@ bool download_file(const std::string& url,
             return true;
 
         QNetworkAccessManager manager;
-        auto* reply = manager.head(QNetworkRequest{QUrl(QString::fromStdString(url))});
+        QNetworkRequest head_req{QUrl(QString::fromStdString(url))};
+        head_req.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+        auto* reply = manager.head(head_req);
         while(!reply->isFinished())
             QApplication::processEvents();
 
@@ -399,6 +401,7 @@ bool download_private_github_asset(QString conceptualUrlString, QString accessTo
 
     QNetworkRequest apiReq;
     apiReq.setUrl(QUrl(QString("https://api.github.com/repos/%1/%2/releases/tags/%3").arg(account, repo, tag)));
+    apiReq.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
     apiReq.setRawHeader("Accept", "application/vnd.github.v3+json");
     apiReq.setRawHeader("Authorization", QString("token %1").arg(accessToken).toUtf8());
 
