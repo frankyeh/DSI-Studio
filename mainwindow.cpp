@@ -29,6 +29,7 @@
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QEventLoop>
+#include <QTimer>
 #include <QScreen>
 #include <QAbstractScrollArea>
 
@@ -593,6 +594,29 @@ MainWindow::MainWindow(QWidget *parent) :
     ai_agent = new AIAgent(this);
 }
 
+static void post_login_with_retry(QNetworkAccessManager& manager,QObject* context,QNetworkRequest request,QByteArray payload,
+                                  std::function<void(const QString&)> on_ok,int retries_left = 1)
+{
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+    request.setTransferTimeout(15000);
+    auto* reply = manager.post(request,payload);
+    QObject::connect(reply,&QNetworkReply::finished,context,[&manager,context,request,payload,on_ok,retries_left,reply]()
+    {
+        if(reply->error() == QNetworkReply::NoError)
+            on_ok(QString::fromUtf8(reply->readAll()));
+        else
+        {
+            qWarning() << "login failed:" << reply->error() << reply->errorString();
+            if(retries_left > 0)
+                QTimer::singleShot(2000,context,[&manager,context,request,payload,on_ok,retries_left]()
+                {
+                    post_login_with_retry(manager,context,request,payload,on_ok,retries_left - 1);
+                });
+        }
+        reply->deleteLater();
+    });
+}
+
 extern const char* version_string;
 void MainWindow::login(void)
 {
@@ -676,30 +700,24 @@ void MainWindow::login(void)
             data["os"] = QSysInfo::productType() + QSysInfo::productVersion();
             data["version"] = QString(version_string) + " " + __DATE__;
             data["address"] = address;
-            auto reply = manager.post(request, QJsonDocument(data).toJson());
-            QObject::connect(reply, &QNetworkReply::finished, [=]()
+            post_login_with_retry(manager,this,request,QJsonDocument(data).toJson(),[this](const QString& result)
             {
-                if (reply->error() == QNetworkReply::NoError)
+                if(result.startsWith('{'))
                 {
-                    QString result = reply->readAll();
-                    if(result.startsWith('{'))
+                    auto data = QJsonDocument::fromJson(result.toUtf8()).object();
+                    if (data.contains("title"))
+                        setWindowTitle(windowTitle().remove("(Offline)") + " " + data["title"].toString());
+                    if (data.contains("token"))
                     {
-                        auto data = QJsonDocument::fromJson(result.toUtf8()).object();
-                        if (data.contains("title"))
-                            setWindowTitle(windowTitle().remove("(Offline)") + " " + data["title"].toString());
-                        if (data.contains("token"))
-                        {
-                            access_token = data["token"].toString();
-                            if(fiber_data_hub) // the hub opened before the token arrived
-                                fiber_data_hub->list_restricted_repos();
-                        }
-                        if (data.contains("notice"))
-                            QMessageBox::critical(this,"Notice",data["notice"].toString());
+                        access_token = data["token"].toString();
+                        if(fiber_data_hub) // the hub opened before the token arrived
+                            fiber_data_hub->list_restricted_repos();
                     }
-                    else
-                        setWindowTitle(windowTitle().remove("(Offline)") + " " + result);
+                    if (data.contains("notice"))
+                        QMessageBox::critical(this,"Notice",data["notice"].toString());
                 }
-                reply->deleteLater();
+                else
+                    setWindowTitle(windowTitle().remove("(Offline)") + " " + result);
             });
         }
         dns->deleteLater();
