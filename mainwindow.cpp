@@ -594,26 +594,23 @@ MainWindow::MainWindow(QWidget *parent) :
     ai_agent = new AIAgent(this);
 }
 
-static void post_login_with_retry(QNetworkAccessManager& manager,QObject* context,QNetworkRequest request,QByteArray payload,
-                                  std::function<void(const QString&)> on_ok,int retries_left = 1)
+template<typename Fn>
+static void post_with_retry(QNetworkAccessManager& manager,QObject* context,QNetworkRequest request,QByteArray payload,Fn on_ok,int retries = 1)
 {
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
     request.setTransferTimeout(15000);
     auto* reply = manager.post(request,payload);
-    QObject::connect(reply,&QNetworkReply::finished,context,[&manager,context,request,payload,on_ok,retries_left,reply]()
+    QObject::connect(reply,&QNetworkReply::finished,context,[&manager,context,request,payload,on_ok,retries,reply]()
     {
-        if(reply->error() == QNetworkReply::NoError)
-            on_ok(QString::fromUtf8(reply->readAll()));
-        else
-        {
-            qWarning() << "login failed:" << reply->error() << reply->errorString();
-            if(retries_left > 0)
-                QTimer::singleShot(2000,context,[&manager,context,request,payload,on_ok,retries_left]()
-                {
-                    post_login_with_retry(manager,context,request,payload,on_ok,retries_left - 1);
-                });
-        }
         reply->deleteLater();
+        if(reply->error() == QNetworkReply::NoError)
+            return on_ok(QString::fromUtf8(reply->readAll()));
+        qWarning() << "login failed:" << reply->error() << reply->errorString();
+        if(retries > 0)
+            QTimer::singleShot(2000,context,[&manager,context,request,payload,on_ok,retries]()
+            {
+                post_with_retry(manager,context,request,payload,on_ok,retries-1);
+            });
     });
 }
 
@@ -624,19 +621,13 @@ void MainWindow::login(void)
     QDnsLookup *dns = new QDnsLookup(this);
     dns->setType(QDnsLookup::TXT);
     dns->setName(DSI_STUDIO_LOGIN);
-    connect(dns, &QDnsLookup::finished, [=]()
+    connect(dns,&QDnsLookup::finished,this,[this,dns]()
     {
-        if (dns->error() != QDnsLookup::NoError)
-        {
-            qWarning() << "cannot login due to DNS lookup error:" << dns->errorString();
-            dns->deleteLater();
-            return;
-        }
-        for (const auto &record : dns->textRecords())
-        {
-            info = QString(record.values().join("")).split(',');
-            break;
-        }
+        dns->deleteLater();
+        if(dns->error() != QDnsLookup::NoError)
+            return void(qWarning() << "cannot login due to DNS lookup error:" << dns->errorString());
+        if(auto records = dns->textRecords();!records.isEmpty())
+            info = QString(records.first().values().join("")).split(',');
         if(info.size() >= 1)
         {
             auto reply = get(info[0]);
@@ -692,35 +683,28 @@ void MainWindow::login(void)
         }
         if(info.size() >= 5)
         {
-            QNetworkRequest request(QUrl(info[3].toStdString().c_str()));
-            request.setRawHeader("Content-Type", "application/json");
-            QJsonObject data;
-            data["name"] = username;
-            data["fn"] = host_name;
-            data["os"] = QSysInfo::productType() + QSysInfo::productVersion();
-            data["version"] = QString(version_string) + " " + __DATE__;
-            data["address"] = address;
-            post_login_with_retry(manager,this,request,QJsonDocument(data).toJson(),[this](const QString& result)
+            QNetworkRequest request{QUrl(info[3])};
+            request.setRawHeader("Content-Type","application/json");
+            QJsonObject data{{"name",username},{"fn",host_name},
+                             {"os",QSysInfo::productType()+QSysInfo::productVersion()},
+                             {"version",QString(version_string)+" "+__DATE__},{"address",address}};
+            post_with_retry(manager,this,request,QJsonDocument(data).toJson(),[this](const QString& result)
             {
-                if(result.startsWith('{'))
+                if(!result.startsWith('{'))
+                    return setWindowTitle(windowTitle().remove("(Offline)") + " " + result);
+                auto obj = QJsonDocument::fromJson(result.toUtf8()).object();
+                if(obj.contains("title"))
+                    setWindowTitle(windowTitle().remove("(Offline)") + " " + obj["title"].toString());
+                if(obj.contains("token"))
                 {
-                    auto data = QJsonDocument::fromJson(result.toUtf8()).object();
-                    if (data.contains("title"))
-                        setWindowTitle(windowTitle().remove("(Offline)") + " " + data["title"].toString());
-                    if (data.contains("token"))
-                    {
-                        access_token = data["token"].toString();
-                        if(fiber_data_hub) // the hub opened before the token arrived
-                            fiber_data_hub->list_restricted_repos();
-                    }
-                    if (data.contains("notice"))
-                        QMessageBox::critical(this,"Notice",data["notice"].toString());
+                    access_token = obj["token"].toString();
+                    if(fiber_data_hub) // the hub opened before the token arrived
+                        fiber_data_hub->list_restricted_repos();
                 }
-                else
-                    setWindowTitle(windowTitle().remove("(Offline)") + " " + result);
+                if(obj.contains("notice"))
+                    QMessageBox::critical(this,"Notice",obj["notice"].toString());
             });
         }
-        dns->deleteLater();
     });
     dns->lookup();
 }
@@ -1469,22 +1453,18 @@ bool MainWindow::open_template(QString name)
 
 QSharedPointer<QNetworkReply> MainWindow::get(QUrl url)
 {
-    QNetworkRequest request;
-    request.setUrl(url);
+    QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    if(url.toString().contains("releases/assets/"))
-        request.setRawHeader("Accept", "application/octet-stream");
-    else
-        request.setRawHeader("Accept", "application/json");
-    if(!access_token.isEmpty() && url.toString().contains("restricted"))
-        request.setRawHeader("Authorization",QString("token %1").arg(access_token).toUtf8());
-    return QSharedPointer<QNetworkReply>(manager.get(request),
-                                         [](QNetworkReply* reply)
-                                         {
-                                             if(reply->isRunning())
-                                                 reply->abort();
-                                             reply->deleteLater();
-                                         });
+    auto url_str = url.toString();
+    request.setRawHeader("Accept",url_str.contains("releases/assets/") ? "application/octet-stream" : "application/json");
+    if(!access_token.isEmpty() && url_str.contains("restricted"))
+        request.setRawHeader("Authorization",("token "+access_token).toUtf8());
+    return QSharedPointer<QNetworkReply>(manager.get(request),[](QNetworkReply* reply)
+    {
+        if(reply->isRunning())
+            reply->abort();
+        reply->deleteLater();
+    });
 }
 
 

@@ -29,15 +29,15 @@ bool download_file(const std::string& url,
         return true;
 
     bool has_local = fs::exists(local_path);
+    if(has_local && !check_size)
+        return true;
+
+    QNetworkAccessManager manager;
+    QNetworkRequest request{QUrl(QString::fromStdString(url))};
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
     if(has_local)
     {
-        if(!check_size)
-            return true;
-
-        QNetworkAccessManager manager;
-        QNetworkRequest head_req{QUrl(QString::fromStdString(url))};
-        head_req.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-        auto* reply = manager.head(head_req);
+        auto* reply = manager.head(request);
         while(!reply->isFinished())
             QApplication::processEvents();
 
@@ -45,11 +45,8 @@ bool download_file(const std::string& url,
         bool online_ok = reply->error() == QNetworkReply::NoError && online_size > 0;
         reply->deleteLater();
 
-        if(!online_ok)
-            return true;
-
         std::error_code ec;
-        if(fs::file_size(local_path,ec) == uintmax_t(online_size))
+        if(!online_ok || fs::file_size(local_path,ec) == uintmax_t(online_size))
             return true;
     }
 
@@ -64,9 +61,6 @@ bool download_file(const std::string& url,
     if(!out.open(QFile::WriteOnly))
         return error_msg = "failed to save " + tmp.u8string(),false;
 
-    QNetworkAccessManager manager;
-    QNetworkRequest request{QUrl(QString::fromStdString(url))};
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
     auto* reply = manager.get(request);
 
     qint64 received = 0,total = 1;
@@ -372,77 +366,59 @@ tipl::const_pointer_image<3> CustomSliceModel::get_source(void) const
 // ---------------------------------------------------------------------------
 
 
-bool download_private_github_asset(QString conceptualUrlString, QString accessToken, QString saveFilePath, std::string& error_msg)
+bool download_private_github_asset(QString url_str,QString access_token,QString save_path,std::string& error_msg)
 {
-    QNetworkAccessManager mgr;
+    QUrl url(url_str);
+    if(!url.isValid() || url.host() != "github.com")
+        return error_msg = "Invalid or non-GitHub URL.",false;
+    auto segments = url.path().split('/',Qt::SkipEmptyParts);
+    if(segments.size() < 6 || segments[2] != "releases" || segments[3] != "download")
+        return error_msg = "URL format mismatch for GitHub Release asset.",false;
 
-    auto performNetworkRequest = [&](QNetworkRequest& request, QNetworkReply::NetworkError& outError) -> QByteArray {
-        auto reply = mgr.get(request);
+    QNetworkAccessManager manager;
+    auto auth = ("token "+access_token).toUtf8();
+    auto fetch = [&](const QUrl& target,const char* accept,QByteArray& out)
+    {
+        QNetworkRequest request(target);
+        request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+        request.setRawHeader("Accept",accept);
+        request.setRawHeader("Authorization",auth);
+        auto* reply = manager.get(request);
         QEventLoop loop;
-        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QObject::connect(reply,&QNetworkReply::finished,&loop,&QEventLoop::quit);
         loop.exec();
-        QByteArray data;
-        if (reply->error() == QNetworkReply::NoError) data = reply->readAll();
-        else { outError = reply->error(); error_msg = reply->errorString().toStdString(); }
+        bool ok = reply->error() == QNetworkReply::NoError;
+        if(ok)
+            out = reply->readAll();
+        else
+            error_msg = reply->errorString().toStdString();
         reply->deleteLater();
-        return data;
+        return ok;
     };
 
-    QUrl conceptualUrl(conceptualUrlString);
-    if (!conceptualUrl.isValid() || conceptualUrl.host() != "github.com") {
-        error_msg = "Invalid or non-GitHub URL."; return false;
-    }
-    QStringList segments = conceptualUrl.path().split('/', Qt::SkipEmptyParts);
-    if (segments.size() < 6 || segments[2] != "releases" || segments[3] != "download") {
-        error_msg = "URL format mismatch for GitHub Release asset."; return false;
-    }
-    QString account = segments[0], repo = segments[1],
-            tag = segments[4], fileName = segments[5];
+    QByteArray api_response;
+    if(!fetch(QUrl(QString("https://api.github.com/repos/%1/%2/releases/tags/%3").arg(segments[0],segments[1],segments[4])),
+              "application/vnd.github.v3+json",api_response))
+        return error_msg = "GitHub API query failed: "+error_msg,false;
 
-    QNetworkRequest apiReq;
-    apiReq.setUrl(QUrl(QString("https://api.github.com/repos/%1/%2/releases/tags/%3").arg(account, repo, tag)));
-    apiReq.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    apiReq.setRawHeader("Accept", "application/vnd.github.v3+json");
-    apiReq.setRawHeader("Authorization", QString("token %1").arg(accessToken).toUtf8());
+    QString asset_url;
+    for(const auto& val : QJsonDocument::fromJson(api_response).object()["assets"].toArray())
+        if(auto obj = val.toObject();obj["name"].toString().compare(segments[5],Qt::CaseInsensitive) == 0)
+        {
+            asset_url = obj["url"].toString();
+            break;
+        }
+    if(asset_url.isEmpty())
+        return error_msg = "asset not found or no download URL in API response.",false;
 
-    QNetworkReply::NetworkError apiError = QNetworkReply::NoError;
-    QByteArray apiResponse = performNetworkRequest(apiReq, apiError);
+    QByteArray file_data;
+    if(!fetch(QUrl(asset_url),"application/octet-stream",file_data))
+        return error_msg = "file download failed: "+error_msg,false;
 
-    if (apiError != QNetworkReply::NoError) {
-        error_msg = "GitHub API query failed: " + error_msg; return false;
-    }
-
-    QString actualDownloadUrl;
-    QJsonDocument jsonDoc = QJsonDocument::fromJson(apiResponse);
-    if (jsonDoc.isObject() && jsonDoc.object().contains("assets") && jsonDoc.object()["assets"].isArray()) {
-        for (const QJsonValue& val : jsonDoc.object()["assets"].toArray())
-            if (val.isObject() && val.toObject()["name"].toString().compare(fileName, Qt::CaseInsensitive) == 0) {
-                actualDownloadUrl = val.toObject()["url"].toString(); break;
-            }
-    }
-    if (actualDownloadUrl.isEmpty()) {
-        error_msg = "asset not found or no download URL in API response."; return false;
-    }
-
-    QNetworkRequest downloadReq;
-    downloadReq.setUrl(QUrl(actualDownloadUrl));
-    downloadReq.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    downloadReq.setRawHeader("Accept", "application/octet-stream");
-    downloadReq.setRawHeader("Authorization", QString("token %1").arg(accessToken).toUtf8());
-
-    QNetworkReply::NetworkError downloadError = QNetworkReply::NoError;
-    QByteArray fileData = performNetworkRequest(downloadReq, downloadError);
-
-    if (downloadError != QNetworkReply::NoError) {
-        error_msg = "file download failed: " + error_msg; return false;
-    }
-
-    QFile file(saveFilePath);
-    if (!file.open(QFile::WriteOnly)) {
-        error_msg = "failed to open file for writing: " + saveFilePath.toStdString(); return false;
-    }
-    file.write(fileData); file.close();
-
+    QFile file(save_path);
+    if(!file.open(QFile::WriteOnly))
+        return error_msg = "failed to open file for writing: "+save_path.toStdString(),false;
+    file.write(file_data);
     return true;
 }
 
