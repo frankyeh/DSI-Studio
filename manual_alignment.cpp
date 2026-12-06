@@ -27,6 +27,8 @@ manual_alignment::manual_alignment(QWidget *parent,
     to2.swap(to2_);
     from_original = from;
     from_vs_original = from_vs;
+    to_dim_original = to.shape();
+    to_vs_original = to_vs;
 
     tipl::io::initial_nifti_srow(to_T,to.shape(),to_vs);
     tipl::io::initial_nifti_srow(from_T,from.shape(),from_vs);
@@ -480,7 +482,9 @@ void manual_alignment::on_actionSave_Transformation_triggered()
             "Text files (*.txt);;All files (*)");
     if(filename.isEmpty())
         return;
-    if(!(std::ofstream(tipl::qt::to_path(filename)) << arg))
+    tipl::matrix<4,4> to_dif;
+    tipl::transformation_matrix<float>(arg,from_original.shape(),from_vs_original,to_dim_original,to_vs_original).to(to_dif);
+    if(!(std::ofstream(tipl::qt::to_path(filename)) << arg << '\n' << to_dif))
         QMessageBox::critical(this,"ERROR","Cannot save file.");
 }
 

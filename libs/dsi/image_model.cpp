@@ -128,8 +128,7 @@ bool src_data::warp_b0_to_image(tipl::reg::mm_reg<tipl::out>& r)
     r.Ivs = voxel.vs;
     r.Is = r.I[0].shape();
     r.match_resolution(true);
-    bool ended = false;
-    std::thread thread([&](void)
+    if(!prog.run(1,[&](auto&)
     {
         r.linear_reg(tipl::prog_aborted);
         if(r.linear_param.reg_type == tipl::reg::rigid_body)
@@ -148,13 +147,11 @@ bool src_data::warp_b0_to_image(tipl::reg::mm_reg<tipl::out>& r)
             r.I[0].swap(r.I[1]);
         }
         r.nonlinear_reg(tipl::prog_aborted);
-        ended = true;
-    });
-    while(!ended)
-        prog(0,1);
-    thread.join();
+        return true;
+    }))
+        return false;
     r.to_I_space(dwi.shape(),voxel.trans_to_mni);
-    return !prog.aborted();
+    return true;
 }
 bool src_data::warp_to_template(tipl::reg::mm_reg<tipl::out>& r)
 {
@@ -286,18 +283,13 @@ bool src_data::correct_distortion_by_t1w(const std::string& t1w_filename,float t
 
     auto run_reg = [&](auto& r,bool nonlinear)
     {
-        bool ended = false;
-        std::thread thread([&](void)
+        return p.run(1,[&](auto&)
         {
             r.linear_reg(tipl::prog_aborted);
             if(nonlinear)
                 r.nonlinear_reg(tipl::prog_aborted);
-            ended = true;
+            return true;
         });
-        while(!ended)
-            p(0,1);
-        thread.join();
-        return !p.aborted();
     };
 
     // stage 1: rigid T1w -> target dwi grid
@@ -472,17 +464,12 @@ bool src_data::check_b_table(bool use_template)
         reg.IR = voxel.trans_to_mni;
         reg.Is = dwi.shape();
         reg.match_resolution(true);
-        bool ended = false;
-        std::thread reg_thread([&]
+        if(!prog.run(1,[&](auto&)
         {
             reg.linear_reg(tipl::prog_aborted);
             reg.nonlinear_reg(tipl::prog_aborted);
-            ended = true;
-        });
-        while(!ended)
-            prog(0,1);
-        reg_thread.join();
-        if(prog.aborted())
+            return true;
+        }))
         {
             template_fib.reset();
             return false;
