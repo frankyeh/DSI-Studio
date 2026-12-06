@@ -1,0 +1,2288 @@
+{
+  "archive_tag": "legacy-archive-2006-2022",
+  "repository": "https://github.com/frankyeh/DSI-Studio",
+  "created_utc": "2026-12-06T19:24:46Z",
+  "source_origin": "Dropbox /DSI Studio/previous_version (formerly published at https://dsi-studio.labsolver.org/download.html)",
+  "provenance_notes": [
+    "This release is attached to a provenance-only orphan commit with no modern source code.",
+    "2006_09 through 2012_04 were originally distributed as unpacked directories and are packaged deterministically as coherent <YYYY_MM>/ directories with every original inner file SHA-256 recorded below.",
+    "2016_07 through 2022_08 and 2008_2011__past_versions.zip are byte-identical copies of the original archives."
+  ],
+  "withheld_source_paths": [
+    "2011_01/file_history.txt"
+  ],
+  "binary_asset_count": 39,
+  "binary_total_bytes": 5239209387,
+  "assets": [
+    {
+      "asset_name": "2006_09__dsi_studio_legacy.zip",
+      "version": "2006_09",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2006_09",
+      "source_file_count": 4,
+      "source_total_bytes": 1792269,
+      "withheld_inner_files": [],
+      "size_bytes": 821008,
+      "sha256": "226add9841a8beed7d2b81d744a9c78848fa32f71dfac8c58c9c8cc4ee5e309a",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2006_09__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2006_09/dsi.dll",
+          "size_bytes": 315392,
+          "mtime_utc": "2006-09-16T03:53:36Z",
+          "sha256": "ad5c879de9ec04043ac26773c5dcba44130f68771455bc77c161a0b3e20e91e3"
+        },
+        {
+          "rel_path": "2006_09/dsi_studio.exe",
+          "size_bytes": 1214464,
+          "mtime_utc": "2006-09-20T11:47:38Z",
+          "sha256": "bd22dda7a6feffac33afc0731dac6852705e85a51810d4735faa0b882a8a8166"
+        },
+        {
+          "rel_path": "2006_09/dsi_studio.ini",
+          "size_bytes": 269,
+          "mtime_utc": "2025-04-17T04:46:58Z",
+          "sha256": "9c6eda6170beeb2062ce17d1c617a7846436bbbb7a8a2b27c5ad2ad5cdf381af"
+        },
+        {
+          "rel_path": "2006_09/tracking.dll",
+          "size_bytes": 262144,
+          "mtime_utc": "2006-09-20T11:24:58Z",
+          "sha256": "6c4dd40386ffdb719288851bfb4508f69e652596533d3cb12ef2d15f46da9013"
+        }
+      ]
+    },
+    {
+      "asset_name": "2007_08__dsi_studio_legacy.zip",
+      "version": "2007_08",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2007_08",
+      "source_file_count": 17,
+      "source_total_bytes": 2508617,
+      "withheld_inner_files": [],
+      "size_bytes": 1171679,
+      "sha256": "c068f1d2ebd2d8d6b7c49a87859549547252eeac3598a9da59787918642f0802",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2007_08__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2007_08/base.JPG",
+          "size_bytes": 1953,
+          "mtime_utc": "2007-06-22T02:21:56Z",
+          "sha256": "b73a01ee63e186d0a4b1e7ebc5b2904e86779a07b1caa73530a673949952d609"
+        },
+        {
+          "rel_path": "2007_08/base_template.xml",
+          "size_bytes": 1323,
+          "mtime_utc": "2007-04-03T11:34:30Z",
+          "sha256": "a6b7e25bebfb6d078b6b86bf0ecf7684a11379037ad53fdbcf7e120dbacab47a"
+        },
+        {
+          "rel_path": "2007_08/color.JPG",
+          "size_bytes": 3568,
+          "mtime_utc": "2006-03-20T02:26:06Z",
+          "sha256": "07c1d4f23acf8daaadb4372a69e2015705a9a740e31d969c99e4305277cf6eef"
+        },
+        {
+          "rel_path": "2007_08/dsi.dll",
+          "size_bytes": 299008,
+          "mtime_utc": "2007-08-25T20:07:22Z",
+          "sha256": "c52416ad646feb80a96d5ee4ecaf75641e37d286342cea305c8c00d2f7481262"
+        },
+        {
+          "rel_path": "2007_08/dsi_studio.exe",
+          "size_bytes": 1306112,
+          "mtime_utc": "2007-08-28T18:35:16Z",
+          "sha256": "68c2786103251839ec6130b187c2f22a45146e4fce29dad78f0d8d0f03104c1b"
+        },
+        {
+          "rel_path": "2007_08/dsi_studio.ini",
+          "size_bytes": 572,
+          "mtime_utc": "2007-08-20T18:54:00Z",
+          "sha256": "0ab05b4885d72f05d10e5f445e303cf2a05d177af75e9f0a4509817d8b20fa57"
+        },
+        {
+          "rel_path": "2007_08/format_template.xml",
+          "size_bytes": 313,
+          "mtime_utc": "2007-04-03T16:55:20Z",
+          "sha256": "7b6b206f4ebc4a3e77ce932d0d4c8e72f76d7e9697ca556c64a343c305e99d67"
+        },
+        {
+          "rel_path": "2007_08/line_template.xml",
+          "size_bytes": 251,
+          "mtime_utc": "2006-06-06T20:54:22Z",
+          "sha256": "61cb782660bd069e0d4202a98039198cdfb3534512adcb7cfcd42aabc69546cf"
+        },
+        {
+          "rel_path": "2007_08/pdf_template.xml",
+          "size_bytes": 226,
+          "mtime_utc": "2006-04-22T21:48:02Z",
+          "sha256": "1532f6b3e8e886e0afe2389a53b81298fbdbdc78135a4445f10592534a71ace1"
+        },
+        {
+          "rel_path": "2007_08/picture_template.xml",
+          "size_bytes": 796,
+          "mtime_utc": "2006-04-22T21:43:14Z",
+          "sha256": "8387009e27587cb8280abef6a6bd6f349dc311d3e95774ca9cf0311581afb396"
+        },
+        {
+          "rel_path": "2007_08/picture_template2.xml",
+          "size_bytes": 722,
+          "mtime_utc": "2006-04-22T21:43:06Z",
+          "sha256": "5695a7b6440a5c6ad813636374a541a2fbb3060a0dbb2ea1eea2c5a285ad866b"
+        },
+        {
+          "rel_path": "2007_08/prog_dlg.dll",
+          "size_bytes": 597504,
+          "mtime_utc": "2007-08-26T00:49:42Z",
+          "sha256": "af1191882b9715bdca46dbbbe49290f9b5195e0cd72c676ec1eebd7e856c8a13"
+        },
+        {
+          "rel_path": "2007_08/slice_template.xml",
+          "size_bytes": 305,
+          "mtime_utc": "2006-09-11T04:31:58Z",
+          "sha256": "5e85ae01f474ec3ce00d4155d54755cbe17f436b3295a395260ecb781c93f380"
+        },
+        {
+          "rel_path": "2007_08/tracking.dll",
+          "size_bytes": 266240,
+          "mtime_utc": "2007-08-27T00:43:16Z",
+          "sha256": "3b34ad6f12bfdcbe6ccf603ad57001ca3d65efe3e6f77043c6171bf6cd99522e"
+        },
+        {
+          "rel_path": "2007_08/vector_template.xml",
+          "size_bytes": 480,
+          "mtime_utc": "2006-06-05T04:45:28Z",
+          "sha256": "ddb7ad33bd51da2a5d88b4f7a2ded34215545308d15f1100758b806e5432a8e7"
+        },
+        {
+          "rel_path": "2007_08/vessel.xml",
+          "size_bytes": 16583,
+          "mtime_utc": "2006-05-13T23:22:48Z",
+          "sha256": "2a487386790805cc49bad209f0313f7742eec5af892a5c719a662758a5da0f81"
+        },
+        {
+          "rel_path": "2007_08/vessel_template.xml",
+          "size_bytes": 12661,
+          "mtime_utc": "2006-06-15T19:45:38Z",
+          "sha256": "10228194063ccf4425171196dc120f93812ec54f4c2e8155815e41e2226e6474"
+        }
+      ]
+    },
+    {
+      "asset_name": "2008_09__dsi_studio_legacy.zip",
+      "version": "2008_09",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2008_09",
+      "source_file_count": 16,
+      "source_total_bytes": 13734834,
+      "withheld_inner_files": [],
+      "size_bytes": 9172188,
+      "sha256": "44713d17f60a608d85405ec3295e2efe84f0a806f7e76a734776c826c524d430",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2008_09__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2008_09/d3df.dll",
+          "size_bytes": 98304,
+          "mtime_utc": "2008-09-29T04:19:12Z",
+          "sha256": "8b6d2057c315dcef04188d53d4ff22f1e385bf2956a5c66a11397ba60a17e210"
+        },
+        {
+          "rel_path": "2008_09/d3dx9_35.dll",
+          "size_bytes": 3727720,
+          "mtime_utc": "2007-07-19T23:14:42Z",
+          "sha256": "2198022938156b790e9cfb0f7997494b66a11a1ad49b395be58251d635b66b26"
+        },
+        {
+          "rel_path": "2008_09/dicom.dll",
+          "size_bytes": 221184,
+          "mtime_utc": "2008-09-24T02:49:20Z",
+          "sha256": "7df2fe593a8840e3bec6d11b37342c902a3d077aef1cb0c9e71abbe34a85738f"
+        },
+        {
+          "rel_path": "2008_09/dicom.dll.info",
+          "size_bytes": 8266,
+          "mtime_utc": "2007-10-19T17:57:08Z",
+          "sha256": "0b4ab2489ee56d6d4bc6a4602b6b665f1126be9bf2cf3ef2213d8e5ed9da06e9"
+        },
+        {
+          "rel_path": "2008_09/dicom.dll.parse",
+          "size_bytes": 4121,
+          "mtime_utc": "2024-05-20T19:04:53Z",
+          "sha256": "1cd5baf0809a3e3856ca80ea965a26b65052a5ee84bac7e4ad455b06094a442f"
+        },
+        {
+          "rel_path": "2008_09/DSI construction.doc",
+          "size_bytes": 1904128,
+          "mtime_utc": "2026-02-17T18:11:20Z",
+          "sha256": "e346053b18ba5e9ecb7353a8b472452aad1143f336e57a8152d0dcf35cb030df"
+        },
+        {
+          "rel_path": "2008_09/dsi.dll",
+          "size_bytes": 442368,
+          "mtime_utc": "2008-09-26T00:16:06Z",
+          "sha256": "c37bd8daf26dd40e488582ece793de6148e1f280bb79273243adbaaadcd25c20"
+        },
+        {
+          "rel_path": "2008_09/dsi_b_table.txt",
+          "size_bytes": 16842,
+          "mtime_utc": "2008-06-03T01:16:56Z",
+          "sha256": "a0957645875394dbfd4cd01f576d5340d9810f4067a5b915c08fcf5b5dc72edb"
+        },
+        {
+          "rel_path": "2008_09/dsi_studio.exe",
+          "size_bytes": 1868288,
+          "mtime_utc": "2008-09-30T06:25:18Z",
+          "sha256": "5ffb345a6a95b113ece977adb8e3a91e4be0b6c29b52bc1070cc73f4bf6528a1"
+        },
+        {
+          "rel_path": "2008_09/dsi_studio.ini",
+          "size_bytes": 1054,
+          "mtime_utc": "2008-09-30T03:18:46Z",
+          "sha256": "aa63dc8e6a718eeae8a32ecc01e9329e5c88b615ab8d9a41c4d545508e83ae20"
+        },
+        {
+          "rel_path": "2008_09/dwi.dll",
+          "size_bytes": 180224,
+          "mtime_utc": "2008-09-25T05:44:40Z",
+          "sha256": "07188ac531d43de13b6a2d8bd8d577a76b8af1a70358b9a74ee3bfa85cf54ba4"
+        },
+        {
+          "rel_path": "2008_09/mat_reader.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2008-06-08T03:17:16Z",
+          "sha256": "e26e94411e0e0792bad92a1224569ed6c4564761d8b364aef987d843a8ca3c33"
+        },
+        {
+          "rel_path": "2008_09/odf_fem.dll",
+          "size_bytes": 151552,
+          "mtime_utc": "2008-04-07T18:28:44Z",
+          "sha256": "0829862ef0494999817f4dcc3625360334fea46b833f8deeebe84407d347ebc6"
+        },
+        {
+          "rel_path": "2008_09/Operation_Manual2007.pdf",
+          "size_bytes": 4144639,
+          "mtime_utc": "2026-02-17T18:19:40Z",
+          "sha256": "38a246901b781d17732f59c702ed1db7c18ae5438f8336bc5fdd310745ab3210"
+        },
+        {
+          "rel_path": "2008_09/prog_dlg.dll",
+          "size_bytes": 597504,
+          "mtime_utc": "2007-12-15T21:36:40Z",
+          "sha256": "10b036f4028fd264c448e8353cc88620e47031bb3627bbeb1ee59108a9bf7af5"
+        },
+        {
+          "rel_path": "2008_09/tracking.dll",
+          "size_bytes": 212992,
+          "mtime_utc": "2008-09-29T16:38:10Z",
+          "sha256": "45712c0371a5d7371c8c71622e7f71731ba2e3977f04265e6810f1de10622e94"
+        }
+      ]
+    },
+    {
+      "asset_name": "2008_2011__past_versions.zip",
+      "version": "2008_2011",
+      "original_filename": "past versions.zip",
+      "os_platform": "Windows (2008-2011 snapshots)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/past versions.zip",
+      "source_mtime_utc": "2020-11-11T17:06:22Z",
+      "size_bytes": 252876868,
+      "sha256": "0b77619169fe082bcebabcb024d8dd60119eaf59f7717d34eafc300e526aa4e9",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2008_2011__past_versions.zip"
+    },
+    {
+      "asset_name": "2009_05__dsi_studio_legacy.zip",
+      "version": "2009_05",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2009_05",
+      "source_file_count": 19,
+      "source_total_bytes": 14965267,
+      "withheld_inner_files": [],
+      "size_bytes": 4716313,
+      "sha256": "00a9d2ba17e7da8b19b5aa134dbc9e0a312dc469173ee5f9a921dc7440a1c378",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2009_05__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2009_05/coreg.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2009-05-24T06:44:14Z",
+          "sha256": "f3d3d8b5ead51991aa7b3bb657ad6398abe77ea325a60bad4b6d900fb7e1f979"
+        },
+        {
+          "rel_path": "2009_05/d3df.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2009-05-25T15:23:42Z",
+          "sha256": "9c3e49f5dfe63e97b440f5911aa26be689ed788df6c50bf797d2a6e6abc154f1"
+        },
+        {
+          "rel_path": "2009_05/d3dx9_38.dll",
+          "size_bytes": 3850760,
+          "mtime_utc": "2008-05-30T19:11:46Z",
+          "sha256": "743e77a228e7d75442263ad70051e44534f7972c6326fd34b505a9c2c245894b"
+        },
+        {
+          "rel_path": "2009_05/dicom.dll",
+          "size_bytes": 245760,
+          "mtime_utc": "2009-04-01T19:34:54Z",
+          "sha256": "711f4ca6327f25a0e9694a49a8a4f167c22504ee91530bab3a6e9ebb9de55e7b"
+        },
+        {
+          "rel_path": "2009_05/dicom.dll.info",
+          "size_bytes": 9853,
+          "mtime_utc": "2008-11-05T16:21:10Z",
+          "sha256": "e2f69d306bd527d9027d4c6f2b5e783a0d71806c5d78bc7abf51b3886de00da1"
+        },
+        {
+          "rel_path": "2009_05/dicom.dll.parse",
+          "size_bytes": 4121,
+          "mtime_utc": "2009-05-25T00:45:20Z",
+          "sha256": "1cd5baf0809a3e3856ca80ea965a26b65052a5ee84bac7e4ad455b06094a442f"
+        },
+        {
+          "rel_path": "2009_05/dsi.dll",
+          "size_bytes": 536576,
+          "mtime_utc": "2009-05-25T15:56:20Z",
+          "sha256": "b7d45be3a4ee8cefb253e97944ee347637fa0d7bf4f5e2dd13b376e38fd6fd26"
+        },
+        {
+          "rel_path": "2009_05/dsi_b_table.txt",
+          "size_bytes": 12543,
+          "mtime_utc": "2009-01-21T22:26:20Z",
+          "sha256": "bd690edb211a1ae5208a8c0dd8425a5fa5c1de6c1cf5ddde5dbf2120c8c0752a"
+        },
+        {
+          "rel_path": "2009_05/dsi_studio.exe",
+          "size_bytes": 2053632,
+          "mtime_utc": "2009-05-25T16:32:16Z",
+          "sha256": "3989b4281dba8a9da66271a4c2c1f2504610bacd2d0f4a97aa173c0597f9ae8f"
+        },
+        {
+          "rel_path": "2009_05/dsi_studio.ini",
+          "size_bytes": 1142,
+          "mtime_utc": "2009-05-25T16:42:10Z",
+          "sha256": "564a77a2acf77db08ec64c331789fde13dff103e1bcc0295143eceae6e86a4b0"
+        },
+        {
+          "rel_path": "2009_05/dwi.dll",
+          "size_bytes": 192512,
+          "mtime_utc": "2009-05-23T18:19:28Z",
+          "sha256": "edf23b4dec77f08c7255b6f1fa1eef50fd22982e80df8e95b44f7ee7a867ff35"
+        },
+        {
+          "rel_path": "2009_05/gzlib.dll",
+          "size_bytes": 126976,
+          "mtime_utc": "2009-03-03T01:34:10Z",
+          "sha256": "281c570659cc50a321ef0938927451c80f11fbe0754c289393c40c37477dc6e9"
+        },
+        {
+          "rel_path": "2009_05/mapping.dll",
+          "size_bytes": 5537792,
+          "mtime_utc": "2009-05-23T17:53:26Z",
+          "sha256": "52590be29d9f8731d17499804d867a9890a9e7fc3a35e5dfb08dabd6fe183308"
+        },
+        {
+          "rel_path": "2009_05/mat_reader.dll",
+          "size_bytes": 172032,
+          "mtime_utc": "2009-05-24T18:06:58Z",
+          "sha256": "adcd987d43bb8956902ed9fc5ba399a8a1cf5cd4868acdc3997151e07b984b3f"
+        },
+        {
+          "rel_path": "2009_05/odf_fem.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2009-05-23T17:38:26Z",
+          "sha256": "22b1e93fc84f4706829d3eb55376657dc3bba5237a3fb2e5776b6d1211aeaa82"
+        },
+        {
+          "rel_path": "2009_05/prog_dlg.dll",
+          "size_bytes": 598016,
+          "mtime_utc": "2008-12-17T22:24:20Z",
+          "sha256": "be39754d56101d8f2c77495e5434bf3759765540f671e4f440ee5629a57a1a15"
+        },
+        {
+          "rel_path": "2009_05/tracking.dll",
+          "size_bytes": 253952,
+          "mtime_utc": "2009-05-25T16:02:14Z",
+          "sha256": "5ec77559b4c6ed9cc96c0716949528f2b78556b605c1292f6c904e26be2f8a54"
+        },
+        {
+          "rel_path": "2009_05/tracking_thread.dll",
+          "size_bytes": 126976,
+          "mtime_utc": "2009-05-23T18:51:24Z",
+          "sha256": "a4fd26334baffa5e4c733c435baa6eb7c909da2ac79b58a7f9cba51f8327ba43"
+        },
+        {
+          "rel_path": "2009_05/view.dll",
+          "size_bytes": 775680,
+          "mtime_utc": "2009-05-23T18:16:36Z",
+          "sha256": "d5b186f856c40eb9709880acaa661c81e30782e71686fb8f84ba99360ad6a202"
+        }
+      ]
+    },
+    {
+      "asset_name": "2010_09__dsi_studio_legacy.zip",
+      "version": "2010_09",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2010_09",
+      "source_file_count": 21,
+      "source_total_bytes": 18386802,
+      "withheld_inner_files": [],
+      "size_bytes": 6962801,
+      "sha256": "e7ac279df018b0b3cd571d2b1cbce21c1e8c0e63ce511d46a1e31891803b0d81",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2010_09__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2010_09/cmd_option.txt",
+          "size_bytes": 304,
+          "mtime_utc": "2010-09-13T17:08:28Z",
+          "sha256": "0209f5c971cfbdc854401e118f59d84f90dd523856ee329300f7074c527de0ac"
+        },
+        {
+          "rel_path": "2010_09/coreg.dll",
+          "size_bytes": 221184,
+          "mtime_utc": "2010-07-21T20:21:50Z",
+          "sha256": "2b3d32bcaf1420c14bc5149a57e9e128c20f68c9914ab2531f9a6d7b6f0ea0b4"
+        },
+        {
+          "rel_path": "2010_09/d3df.dll",
+          "size_bytes": 167936,
+          "mtime_utc": "2010-06-15T14:12:14Z",
+          "sha256": "15575e661d99816b5d95006f8be8da9fdad30f4a71ea3030a54a33edf086219a"
+        },
+        {
+          "rel_path": "2010_09/d3dx9_38.dll",
+          "size_bytes": 3850760,
+          "mtime_utc": "2008-05-30T07:11:46Z",
+          "sha256": "743e77a228e7d75442263ad70051e44534f7972c6326fd34b505a9c2c245894b"
+        },
+        {
+          "rel_path": "2010_09/dicom.dll",
+          "size_bytes": 245760,
+          "mtime_utc": "2010-02-12T21:37:20Z",
+          "sha256": "a19ae739db564dc1ad39858cd0d4f08dc53baf7ce2d9fcc49c59cbbaa7680645"
+        },
+        {
+          "rel_path": "2010_09/dicom.dll.info",
+          "size_bytes": 9853,
+          "mtime_utc": "2008-11-05T04:21:10Z",
+          "sha256": "e2f69d306bd527d9027d4c6f2b5e783a0d71806c5d78bc7abf51b3886de00da1"
+        },
+        {
+          "rel_path": "2010_09/dicom.dll.parse",
+          "size_bytes": 6838,
+          "mtime_utc": "2010-09-28T16:57:02Z",
+          "sha256": "7af54e565f516d17e434026af5590b7743863950b7f6734516447068e4412182"
+        },
+        {
+          "rel_path": "2010_09/dsi.dll",
+          "size_bytes": 561152,
+          "mtime_utc": "2010-09-28T20:45:42Z",
+          "sha256": "bd9d37c9e87b4b670fa7d8f382c61853d9f1f8ee3dcaf6ba5424ebb692ee031b"
+        },
+        {
+          "rel_path": "2010_09/dsi_b_table.txt",
+          "size_bytes": 12543,
+          "mtime_utc": "2009-01-21T10:26:20Z",
+          "sha256": "bd690edb211a1ae5208a8c0dd8425a5fa5c1de6c1cf5ddde5dbf2120c8c0752a"
+        },
+        {
+          "rel_path": "2010_09/dsi_studio.exe",
+          "size_bytes": 2798592,
+          "mtime_utc": "2010-10-01T20:50:58Z",
+          "sha256": "8ca384169502b858a00b2ec03dde7f350f3581a9b1d45792650b5ac5dcb8e906"
+        },
+        {
+          "rel_path": "2010_09/dsi_studio.ini",
+          "size_bytes": 1432,
+          "mtime_utc": "2010-09-28T16:56:28Z",
+          "sha256": "1491f90027ac171a4f68fc5bf40e3491d78e134a83b06a0540f01875caef41dd"
+        },
+        {
+          "rel_path": "2010_09/dwi.dll",
+          "size_bytes": 270336,
+          "mtime_utc": "2010-08-09T16:22:28Z",
+          "sha256": "d8bd72c1389b5cb09a6b0ba2635944e1045d065e4722d0ced05185c14b4ddd18"
+        },
+        {
+          "rel_path": "2010_09/gqi_template.gz",
+          "size_bytes": 1620592,
+          "mtime_utc": "2010-02-11T07:42:00Z",
+          "sha256": "b042a61f5a642e8bfe94fce1686cf7d4c66352878dae7f89dfc17c00831fa845"
+        },
+        {
+          "rel_path": "2010_09/gzlib.dll",
+          "size_bytes": 126976,
+          "mtime_utc": "2010-05-29T16:56:48Z",
+          "sha256": "eadcf5655b493b0d7e1eaf465d142ebe91ce4ce7c72ef1fa3eab4aa639a97285"
+        },
+        {
+          "rel_path": "2010_09/mapping.dll",
+          "size_bytes": 5648384,
+          "mtime_utc": "2010-09-28T06:22:46Z",
+          "sha256": "76574751c5a180b48472e9116ea5bf48a851ff29bbc7872896d2833a771fad0e"
+        },
+        {
+          "rel_path": "2010_09/mat_reader.dll",
+          "size_bytes": 176128,
+          "mtime_utc": "2010-08-26T03:02:54Z",
+          "sha256": "dcaa9b7965f7db0611e8190b81468d79f3aa729755161380bbf5810cace9ee8b"
+        },
+        {
+          "rel_path": "2010_09/odf_fem.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2009-05-23T05:38:26Z",
+          "sha256": "22b1e93fc84f4706829d3eb55376657dc3bba5237a3fb2e5776b6d1211aeaa82"
+        },
+        {
+          "rel_path": "2010_09/prog_dlg.dll",
+          "size_bytes": 598016,
+          "mtime_utc": "2008-12-17T10:24:20Z",
+          "sha256": "be39754d56101d8f2c77495e5434bf3759765540f671e4f440ee5629a57a1a15"
+        },
+        {
+          "rel_path": "2010_09/tracking.dll",
+          "size_bytes": 307200,
+          "mtime_utc": "2010-10-01T20:45:28Z",
+          "sha256": "7d682c6c19c5a804937ba583a0b24dab53e4c6f47af470d64fe088d717cafa65"
+        },
+        {
+          "rel_path": "2010_09/tracking_thread.dll",
+          "size_bytes": 307200,
+          "mtime_utc": "2010-06-17T19:14:12Z",
+          "sha256": "c5e896276d517453e27c3030775b4704d2ed3511983e82d87e210f4d9f81b2a7"
+        },
+        {
+          "rel_path": "2010_09/view.dll",
+          "size_bytes": 1299968,
+          "mtime_utc": "2010-10-01T19:40:10Z",
+          "sha256": "779b97d6818fdd2892092d8d9d9142af23686d472c07a174974246722a4fc43c"
+        }
+      ]
+    },
+    {
+      "asset_name": "2011_01__dsi_studio_legacy.zip",
+      "version": "2011_01",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2011_01",
+      "source_file_count": 21,
+      "source_total_bytes": 20246408,
+      "withheld_inner_files": [
+        "2011_01/file_history.txt"
+      ],
+      "size_bytes": 7583602,
+      "sha256": "64ad660a8fd91e89978c7d1905eb69f990b5be47caff3eeaa68bb4a7dec6c0d2",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2011_01__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2011_01/cmd_option.txt",
+          "size_bytes": 304,
+          "mtime_utc": "2010-09-13T16:08:27Z",
+          "sha256": "0209f5c971cfbdc854401e118f59d84f90dd523856ee329300f7074c527de0ac"
+        },
+        {
+          "rel_path": "2011_01/coreg.dll",
+          "size_bytes": 221184,
+          "mtime_utc": "2010-07-21T19:21:48Z",
+          "sha256": "2b3d32bcaf1420c14bc5149a57e9e128c20f68c9914ab2531f9a6d7b6f0ea0b4"
+        },
+        {
+          "rel_path": "2011_01/d3df.dll",
+          "size_bytes": 151552,
+          "mtime_utc": "2010-11-18T02:20:49Z",
+          "sha256": "375b3f1c74340b37535422244e54e80d18d38c2df64957bc0fd5ebed13917849"
+        },
+        {
+          "rel_path": "2011_01/d3dx9_43.dll",
+          "size_bytes": 1998168,
+          "mtime_utc": "2010-05-26T16:41:02Z",
+          "sha256": "0b28546be22c71834501f7d7185ede5d79742457331c7ee09efc14490dd64f5f"
+        },
+        {
+          "rel_path": "2011_01/dicom.dll",
+          "size_bytes": 245760,
+          "mtime_utc": "2010-02-12T20:37:18Z",
+          "sha256": "a19ae739db564dc1ad39858cd0d4f08dc53baf7ce2d9fcc49c59cbbaa7680645"
+        },
+        {
+          "rel_path": "2011_01/dicom.dll.info",
+          "size_bytes": 9853,
+          "mtime_utc": "2008-11-05T03:21:08Z",
+          "sha256": "e2f69d306bd527d9027d4c6f2b5e783a0d71806c5d78bc7abf51b3886de00da1"
+        },
+        {
+          "rel_path": "2011_01/dicom.dll.parse",
+          "size_bytes": 6838,
+          "mtime_utc": "2010-11-19T19:03:55Z",
+          "sha256": "7af54e565f516d17e434026af5590b7743863950b7f6734516447068e4412182"
+        },
+        {
+          "rel_path": "2011_01/dsi.dll",
+          "size_bytes": 561152,
+          "mtime_utc": "2010-11-06T03:16:02Z",
+          "sha256": "90cf241ff31286d188a5ae7e8d0f903aa656d5a7fcc28efa3113d359ca77aa21"
+        },
+        {
+          "rel_path": "2011_01/dsi_b_table.txt",
+          "size_bytes": 12543,
+          "mtime_utc": "2009-01-21T09:26:19Z",
+          "sha256": "bd690edb211a1ae5208a8c0dd8425a5fa5c1de6c1cf5ddde5dbf2120c8c0752a"
+        },
+        {
+          "rel_path": "2011_01/dsi_studio.exe",
+          "size_bytes": 5258240,
+          "mtime_utc": "2011-01-15T03:50:21Z",
+          "sha256": "5dae066ead26fac9c5c0876d1fb6f0c63c58dcbeff24061d12c26b213e081141"
+        },
+        {
+          "rel_path": "2011_01/dsi_studio.ini",
+          "size_bytes": 1630,
+          "mtime_utc": "2020-11-11T16:54:25Z",
+          "sha256": "72c292238c8e4ee4588c6a9f3906c4f311e19968022e50defcc8a87fd359d6ea"
+        },
+        {
+          "rel_path": "2011_01/dwi.dll",
+          "size_bytes": 270336,
+          "mtime_utc": "2010-11-19T06:11:27Z",
+          "sha256": "fa7ab87085f90e79765b5f2fb0c29d95082bd7b1c3ca02f099b34718fe954fd8"
+        },
+        {
+          "rel_path": "2011_01/gqi_template.gz",
+          "size_bytes": 1620592,
+          "mtime_utc": "2010-02-11T06:41:58Z",
+          "sha256": "b042a61f5a642e8bfe94fce1686cf7d4c66352878dae7f89dfc17c00831fa845"
+        },
+        {
+          "rel_path": "2011_01/gzlib.dll",
+          "size_bytes": 126976,
+          "mtime_utc": "2010-05-29T15:56:46Z",
+          "sha256": "eadcf5655b493b0d7e1eaf465d142ebe91ce4ce7c72ef1fa3eab4aa639a97285"
+        },
+        {
+          "rel_path": "2011_01/mapping.dll",
+          "size_bytes": 5648384,
+          "mtime_utc": "2010-09-28T05:22:44Z",
+          "sha256": "76574751c5a180b48472e9116ea5bf48a851ff29bbc7872896d2833a771fad0e"
+        },
+        {
+          "rel_path": "2011_01/mat_reader.dll",
+          "size_bytes": 176128,
+          "mtime_utc": "2010-08-26T02:02:52Z",
+          "sha256": "dcaa9b7965f7db0611e8190b81468d79f3aa729755161380bbf5810cace9ee8b"
+        },
+        {
+          "rel_path": "2011_01/odf_fem.dll",
+          "size_bytes": 155648,
+          "mtime_utc": "2009-05-23T04:38:25Z",
+          "sha256": "22b1e93fc84f4706829d3eb55376657dc3bba5237a3fb2e5776b6d1211aeaa82"
+        },
+        {
+          "rel_path": "2011_01/prog_dlg.dll",
+          "size_bytes": 598016,
+          "mtime_utc": "2008-12-17T09:24:19Z",
+          "sha256": "be39754d56101d8f2c77495e5434bf3759765540f671e4f440ee5629a57a1a15"
+        },
+        {
+          "rel_path": "2011_01/tracking.dll",
+          "size_bytes": 307200,
+          "mtime_utc": "2010-12-01T22:58:47Z",
+          "sha256": "04af0c33cc19a4668bbd81332e8c2f42517b4e0500c15e95c7037b300a740d39"
+        },
+        {
+          "rel_path": "2011_01/tracking_thread.dll",
+          "size_bytes": 294912,
+          "mtime_utc": "2010-11-29T16:28:37Z",
+          "sha256": "a4dc60d1874acdc702551f5f7a7daeb5a6305ba8730cf588fa5405675c567f59"
+        },
+        {
+          "rel_path": "2011_01/view.dll",
+          "size_bytes": 2580992,
+          "mtime_utc": "2010-11-19T19:02:49Z",
+          "sha256": "00c58e0110d4ce77d55a305b24d0c9083351db7351553816f18fe6817bf56371"
+        }
+      ]
+    },
+    {
+      "asset_name": "2011_03__dsi_studio_legacy.zip",
+      "version": "2011_03",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2011_03",
+      "source_file_count": 189,
+      "source_total_bytes": 31835525,
+      "withheld_inner_files": [],
+      "size_bytes": 16500435,
+      "sha256": "c6e6de14e50aa1ea24a3948d676803a3acb84239a41ec748703435dbfa7f854e",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2011_03__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2011_03/build/debug/main.o",
+          "size_bytes": 111453,
+          "mtime_utc": "2011-01-21T07:45:22Z",
+          "sha256": "67475407f45a47f05aaab50e0944117670b85525e3c2d46991f7272f6a557cda"
+        },
+        {
+          "rel_path": "2011_03/build/debug/mainwindow.o",
+          "size_bytes": 974220,
+          "mtime_utc": "2011-01-21T07:45:28Z",
+          "sha256": "ed519347114963fd800c9f1d27e603adb8b06cdc4368415c9b2a7ba42e5b6fe6"
+        },
+        {
+          "rel_path": "2011_03/build/debug/moc_mainwindow.cpp",
+          "size_bytes": 2479,
+          "mtime_utc": "2011-01-21T07:45:28Z",
+          "sha256": "0d46ea366e4d3dd91620ee7257ade1b579399f643b129a392df6e4b02781d3b1"
+        },
+        {
+          "rel_path": "2011_03/build/debug/moc_mainwindow.o",
+          "size_bytes": 123465,
+          "mtime_utc": "2011-01-21T07:45:30Z",
+          "sha256": "391747d4f4b71dca47cdeb11a999bf16eb5623610b9395e67be93f9d8565b486"
+        },
+        {
+          "rel_path": "2011_03/build/Makefile",
+          "size_bytes": 5804,
+          "mtime_utc": "2011-01-21T06:34:18Z",
+          "sha256": "a5b4fcc3bbb56e466ac776214253b9cae81cc802728f3b9ffde157d693bdb865"
+        },
+        {
+          "rel_path": "2011_03/build/Makefile.Debug",
+          "size_bytes": 6058,
+          "mtime_utc": "2011-01-21T06:34:18Z",
+          "sha256": "c192d424c4a12de3ee0d807efb23107e9fae26618f8d83214eed9b143f809efe"
+        },
+        {
+          "rel_path": "2011_03/build/Makefile.Release",
+          "size_bytes": 6129,
+          "mtime_utc": "2011-01-21T06:34:18Z",
+          "sha256": "7d4a9b02de83e1b853bfc881ccf67100c6df6a45d597ff48dc1b9c1aa529a259"
+        },
+        {
+          "rel_path": "2011_03/build/release/main.o",
+          "size_bytes": 1203,
+          "mtime_utc": "2011-01-21T05:45:26Z",
+          "sha256": "c90f93204277d156508879e9580df4594a97fafc366bf284fc36b50267ffc8c0"
+        },
+        {
+          "rel_path": "2011_03/build/release/mainwindow.o",
+          "size_bytes": 48809,
+          "mtime_utc": "2011-01-21T05:45:28Z",
+          "sha256": "8d41424cb2c2d2f1e7384786e3f8d8814db6e753e98dbb652db9d2157035d379"
+        },
+        {
+          "rel_path": "2011_03/build/release/moc_mainwindow.cpp",
+          "size_bytes": 2445,
+          "mtime_utc": "2011-01-21T05:45:28Z",
+          "sha256": "bdd5254e7fa4d94f0903e4d2eec8b8eb91b8c2f65fd6891cd7efca75928ac8fd"
+        },
+        {
+          "rel_path": "2011_03/build/release/moc_mainwindow.o",
+          "size_bytes": 8095,
+          "mtime_utc": "2011-01-21T05:45:30Z",
+          "sha256": "54770063e30961a938fcd3d823a3da79f4062cafaf28fd43a5039ed428c4ddfd"
+        },
+        {
+          "rel_path": "2011_03/build/ui_mainwindow.h",
+          "size_bytes": 3811,
+          "mtime_utc": "2011-01-21T07:36:38Z",
+          "sha256": "36253aaab0f5c9e9321e2f352f45d10886bc920852923f0a08d4f15d59ba19db"
+        },
+        {
+          "rel_path": "2011_03/dicom/dicom_parser.cpp",
+          "size_bytes": 19532,
+          "mtime_utc": "2011-02-03T22:59:00Z",
+          "sha256": "c78a57a7312163e8e9492aa726137648f7c154de3ff6bec08e10294d44030c63"
+        },
+        {
+          "rel_path": "2011_03/dicom/dicom_parser.h",
+          "size_bytes": 848,
+          "mtime_utc": "2011-01-21T20:30:36Z",
+          "sha256": "ab75ca45dabbcac398de5d4146eeae2614856c1d0d8949e3fed9642b0b32f3ed"
+        },
+        {
+          "rel_path": "2011_03/dicom/dicom_parser.ui",
+          "size_bytes": 5728,
+          "mtime_utc": "2011-01-26T22:14:54Z",
+          "sha256": "da80394684fffdf59b4ed7eb5768cd3d681c8cd742490f248a9a5aa8bb681cd6"
+        },
+        {
+          "rel_path": "2011_03/dicom/dwi_header.cpp",
+          "size_bytes": 5108,
+          "mtime_utc": "2011-02-03T22:29:10Z",
+          "sha256": "3c5ea72729c657cc4418c369a9a4c95e2aaa204711450311b767a9cab1d498d7"
+        },
+        {
+          "rel_path": "2011_03/dicom/dwi_header.hpp",
+          "size_bytes": 2332,
+          "mtime_utc": "2011-01-21T16:36:34Z",
+          "sha256": "62c0b0e4570dc280acc24b63ddc5e869fbbca9afb5390e34f7bad568cdb42260"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/dsi_studio.exe",
+          "size_bytes": 12382208,
+          "mtime_utc": "2011-03-23T02:20:02Z",
+          "sha256": "bb34dfe3afdbe0d183dfe76d4353b665551a219bd4f105043743b958d55a7703"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/gqi_template.gz",
+          "size_bytes": 1620592,
+          "mtime_utc": "2010-02-11T07:42:00Z",
+          "sha256": "b042a61f5a642e8bfe94fce1686cf7d4c66352878dae7f89dfc17c00831fa845"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/labels.bin",
+          "size_bytes": 67592,
+          "mtime_utc": "2009-03-13T15:23:48Z",
+          "sha256": "c86b9e45f3ab80f7c39c377a471bb3a33e2e6cf31357c5500b27382700ebd786"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/libboost_program_options-mgw45-mt-1_45.dll",
+          "size_bytes": 633008,
+          "mtime_utc": "2011-01-24T05:17:20Z",
+          "sha256": "c6222e0dbb9a596463449584bfccdb0f21d4a46110334e756484aac0cb3dad4d"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/libboost_thread-mgw45-mt-1_45.dll",
+          "size_bytes": 159906,
+          "mtime_utc": "2011-01-24T05:19:54Z",
+          "sha256": "df87e206e3f58a6066af8c11cfeb178a74bb8ecdcf6022d95876b90254f57e90"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/mni_mask.bin",
+          "size_bytes": 517845,
+          "mtime_utc": "2010-12-23T19:02:28Z",
+          "sha256": "0d66f1f20084911ff84da0a9b4cfcb28093db91cd67620817d365002a4913db1"
+        },
+        {
+          "rel_path": "2011_03/DSI Studio/talairach.bin",
+          "size_bytes": 5335440,
+          "mtime_utc": "2009-03-13T17:54:16Z",
+          "sha256": "382caebfbf8a43fbb88523d6bc652e92ecfbf5c709499252e2a49e65e1d774f3"
+        },
+        {
+          "rel_path": "2011_03/dsi_studio.pro",
+          "size_bytes": 4411,
+          "mtime_utc": "2011-02-04T17:00:26Z",
+          "sha256": "475dbf19bb991a2b4b4273e5474b1a95b0a15ac2e4965abc3c7b03a3f39d0f2f"
+        },
+        {
+          "rel_path": "2011_03/dsi_studio.pro.user",
+          "size_bytes": 8005,
+          "mtime_utc": "2011-02-04T18:07:42Z",
+          "sha256": "afc32b40a6a92f71c35104ea320fd9f76ef65bf5984ab24ba063494670f7f148"
+        },
+        {
+          "rel_path": "2011_03/dsi_studio.pro.user.1.3",
+          "size_bytes": 13000,
+          "mtime_utc": "2011-02-03T23:19:24Z",
+          "sha256": "5272369df84f1166b0ffa82519ae04bacd96fb5d234c8e490924327a6c256b83"
+        },
+        {
+          "rel_path": "2011_03/dsi_studio.zip",
+          "size_bytes": 8275056,
+          "mtime_utc": "2019-07-03T15:44:13Z",
+          "sha256": "fa1c6dd74fc3f601f2a327c278775651cd71d9528e1dc6306915de610cbb2d5a"
+        },
+        {
+          "rel_path": "2011_03/icons/0000.ico",
+          "size_bytes": 11502,
+          "mtime_utc": "2005-04-26T23:21:12Z",
+          "sha256": "332dfc9e8e1ea2b6dc00e3673660ff820f54535d5061477e865bb2d7cb307008"
+        },
+        {
+          "rel_path": "2011_03/icons/0022.ico",
+          "size_bytes": 7406,
+          "mtime_utc": "2005-04-26T23:23:50Z",
+          "sha256": "6d5c7c64a83c08110864757218c99892abd8e67bc5e0f91397f3d63f248779f5"
+        },
+        {
+          "rel_path": "2011_03/icons/0086.ico",
+          "size_bytes": 11502,
+          "mtime_utc": "2005-04-26T23:29:34Z",
+          "sha256": "3eed05f9ec7a218ad316d8f923ac4a78262ef96e8a6b6f7088f87cada5f0027d"
+        },
+        {
+          "rel_path": "2011_03/icons/0110.ico",
+          "size_bytes": 22630,
+          "mtime_utc": "2005-04-26T23:31:48Z",
+          "sha256": "e16b37de25677f80c89dc8575bba445e253c731cf6fd2da64b46b7ff41c0d739"
+        },
+        {
+          "rel_path": "2011_03/icons/0123.ico",
+          "size_bytes": 1174,
+          "mtime_utc": "2005-04-26T23:34:06Z",
+          "sha256": "1d06786542669fd14f6d9e2b64024037d56b87cc671ccbb7b1b5c0097bf2aced"
+        },
+        {
+          "rel_path": "2011_03/icons/0176.ico",
+          "size_bytes": 2862,
+          "mtime_utc": "2005-04-26T23:39:46Z",
+          "sha256": "bfb6992b7d5d6dd889c30e4f942da42be2ea9df1f2957414dd625be1ba25ed35"
+        },
+        {
+          "rel_path": "2011_03/icons/a0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:43:24Z",
+          "sha256": "3d3a3b44128966fd13e819ff288a63bbb5ff22bc8f2ec5c1ddeb7b87a5b0228f"
+        },
+        {
+          "rel_path": "2011_03/icons/b0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:43:42Z",
+          "sha256": "069395d1f371db6d780cffafaa1033b07c7702c10e80302b2dc9d7eff2ace4b2"
+        },
+        {
+          "rel_path": "2011_03/icons/c0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:44:32Z",
+          "sha256": "5b0b232ceac0f99b5ff0234a209b92dc1da208f417e657385ff82b5286d9d742"
+        },
+        {
+          "rel_path": "2011_03/icons/d0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:48:16Z",
+          "sha256": "6248bf46849e8279ae53f3ad04a473e050e58cc8b060f64e7f76524d6c8c46a1"
+        },
+        {
+          "rel_path": "2011_03/icons/e0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:46:04Z",
+          "sha256": "355524fafb696b139b55d08c0ed44f8d824e22c9404c4b960f6895da5e43fc52"
+        },
+        {
+          "rel_path": "2011_03/icons/f0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:46:38Z",
+          "sha256": "d1b8df34b67d4742fc207d32a1201d563ba758069b657533f2360fe46c1ee7ad"
+        },
+        {
+          "rel_path": "2011_03/icons/g0176.ico",
+          "size_bytes": 318,
+          "mtime_utc": "2011-01-28T23:47:02Z",
+          "sha256": "934f584aaa8cb9c5010b32c7a68763dda1cc81e3fc7da80c52a01c17ede1f097"
+        },
+        {
+          "rel_path": "2011_03/libboost_thread-mgw45-mt-1_45.dll",
+          "size_bytes": 159906,
+          "mtime_utc": "2011-01-24T04:19:54Z",
+          "sha256": "df87e206e3f58a6066af8c11cfeb178a74bb8ecdcf6022d95876b90254f57e90"
+        },
+        {
+          "rel_path": "2011_03/libboost_thread-mgw45-mt-1_45.dll.a",
+          "size_bytes": 40950,
+          "mtime_utc": "2011-01-24T04:19:54Z",
+          "sha256": "06da85fd7a3287f3e7001f40f1557392f70c80707483dbcfd989cb185c96aa97"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/pthread/once.cpp",
+          "size_bytes": 1674,
+          "mtime_utc": "2008-03-22T22:45:56Z",
+          "sha256": "bb83e61914fd0b4f4845a92ca7c1594163ae089adc975bb0d3c87c7dcf845be6"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/pthread/thread.cpp",
+          "size_bytes": 19846,
+          "mtime_utc": "2010-10-30T00:27:00Z",
+          "sha256": "fee407deefa09138ed66450d833b2df24231c48a5114737fd94b2f4c3f3c83e9"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/pthread/timeconv.inl",
+          "size_bytes": 3581,
+          "mtime_utc": "2010-04-01T16:04:16Z",
+          "sha256": "a38fbd910d9b6f294a2f64309d490e8bdd33a7d1dbe03340465ec5f6b60ba71d"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/win32/thread.cpp",
+          "size_bytes": 21816,
+          "mtime_utc": "2011-01-24T16:24:18Z",
+          "sha256": "f4490a07e0bb61bff7b5748672ee2a49b3ead2cab8e179b3edac7c309abbecdf"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/win32/timeconv.inl",
+          "size_bytes": 3486,
+          "mtime_utc": "2007-11-25T18:38:02Z",
+          "sha256": "62b7dbaf17b709d091930ee3d8c3195e11b88ae293e5d875abaac576834281a6"
+        },
+        {
+          "rel_path": "2011_03/libs/boost/thread/win32/tss_pe.cpp",
+          "size_bytes": 8839,
+          "mtime_utc": "2011-01-24T16:40:14Z",
+          "sha256": "ee74d8b8c0743bc382ba42c41b96c0ec4c5b1ef9733cef136a337b5add26b9f7"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/basic_voxel.hpp",
+          "size_bytes": 4439,
+          "mtime_utc": "2011-01-02T04:38:26Z",
+          "sha256": "2394c93a872f6f1ee979f8252c9678892e67ac82185aa5ce373edca8fe1cebb6"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/common.cpp",
+          "size_bytes": 868,
+          "mtime_utc": "2010-05-27T21:15:30Z",
+          "sha256": "fff77f671bc8269586602a4e69afc9117400558b74fa5f26d8ed6bee27e0d12c"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/common.hpp",
+          "size_bytes": 185,
+          "mtime_utc": "2010-05-26T20:34:46Z",
+          "sha256": "56150b43dd1a891924cc62bd764289ae27852d0c8fdf77a409cef2a27809c26a"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dsi_interface_imp.cpp",
+          "size_bytes": 13855,
+          "mtime_utc": "2011-02-03T23:05:54Z",
+          "sha256": "ce21a8e63d75dbdafa47bd2396b489f92db7b2ee2345bcf1d25dda1b203cfa03"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dsi_odf_process.hpp",
+          "size_bytes": 2195,
+          "mtime_utc": "2006-08-30T13:42:18Z",
+          "sha256": "ede6cc5c1383bcac44b931e6da8d2f7d1d6eedbccd2eb18aa44f49628ec41ae6"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dsi_process.hpp",
+          "size_bytes": 1399,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "ee9dc1a7d76df915ef91bfa1901c9696a14963fbb78da3a8daaaeadb76ed6e1e"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dsi_voxel.hpp",
+          "size_bytes": 479,
+          "mtime_utc": "2011-01-02T02:34:48Z",
+          "sha256": "7b477052cd4fc5fa99161a9fe23c43f2e084422133c1c21942f396fe466fbe53"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dti_process.hpp",
+          "size_bytes": 9233,
+          "mtime_utc": "2011-01-26T16:07:08Z",
+          "sha256": "1e86de75fac2a528cb30d3774024748e4a1bcd5fdcf115922673edb84c15d393"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dti_voxel.hpp",
+          "size_bytes": 187,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "d0d673eb7253713b2e6e85a0824d0c28e5294a1bd628fb6b6a1b181cc4a30437"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/dwi_model.h",
+          "size_bytes": 2465,
+          "mtime_utc": "2006-08-13T21:29:46Z",
+          "sha256": "3224821a9d4b0010c8462adc465d072daaa93ba0f60bde46f2a1569698697bbe"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/gqi_mni_reconstruction.hpp",
+          "size_bytes": 10568,
+          "mtime_utc": "2011-01-22T04:26:56Z",
+          "sha256": "e4c786f5d34ed7952a8fa2352fe0fa99323ed2afd03d8c343408a061cab1b475"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/gqi_process.hpp",
+          "size_bytes": 7788,
+          "mtime_utc": "2010-11-05T15:35:10Z",
+          "sha256": "f530f1c1a3973bed98ad4ec1f98742c8d241891e17b50ae79790ad397342266d"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/gqi_voxel.hpp",
+          "size_bytes": 1304,
+          "mtime_utc": "2011-01-25T20:32:12Z",
+          "sha256": "8ef0821a64fdf4cda44ac3f139fb4613469ea1cedc2c8e72ccbef9d8a1501926"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/image_model.hpp",
+          "size_bytes": 5759,
+          "mtime_utc": "2011-02-03T23:04:38Z",
+          "sha256": "753516150466ad4052745ea5de755f81e03b20ab49c5a179d44a3b57e360babe"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/layout.hpp",
+          "size_bytes": 8426,
+          "mtime_utc": "2011-02-03T23:05:12Z",
+          "sha256": "92042b5d35a6ddf24e58c5df4cc43ae978688a1c75f5db5a3d05b83e396c1ff5"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/mix_gaussian_model.hpp",
+          "size_bytes": 1172,
+          "mtime_utc": "2011-01-26T15:15:36Z",
+          "sha256": "5ecaa359ba16aa20b89a76bf0895a16fec46cab441b81e1647090d6803c77255"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/odf_decomposition.hpp",
+          "size_bytes": 5588,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "8f1e466c92ff4feca00c8181c9cfa1b1d6f3df6626e505a7421ec2b15a3604d2"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/odf_deconvolusion.hpp",
+          "size_bytes": 14585,
+          "mtime_utc": "2011-01-04T03:46:54Z",
+          "sha256": "05df0197ef0db1afedf28dd07eeaf01e2490254b1a768460bb2c24fd40c08de4"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/odf_fem_interface_imp.cpp",
+          "size_bytes": 18765,
+          "mtime_utc": "2010-06-01T20:53:56Z",
+          "sha256": "9db93e411e8a70fa6091ece28512a5e7230cd6c02b41309f2ec26a1246466e29"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/odf_process.hpp",
+          "size_bytes": 18941,
+          "mtime_utc": "2011-01-24T23:16:04Z",
+          "sha256": "cd0c2445831899620afdc2c18bed7f32d4fea281ac7427ffc091315747c35457"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/pdf_transformation_process.hpp",
+          "size_bytes": 4262,
+          "mtime_utc": "2010-11-05T15:35:10Z",
+          "sha256": "335e189e2b071b7e38078d765162e65b94cdecbedc36959f39b21facbbea1cc5"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/qbi_process.hpp",
+          "size_bytes": 5354,
+          "mtime_utc": "2010-11-05T15:35:34Z",
+          "sha256": "24114be565e35e3d901829fc42a570219b6af3194ac036115c5678db8d547847"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/qbi_voxel.hpp",
+          "size_bytes": 907,
+          "mtime_utc": "2011-01-02T02:35:30Z",
+          "sha256": "673bbd8b391437ce7c3f91ffc676dac9d6e406b7fb7a8772d766ee2964e1dead"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/racian_noise.hpp",
+          "size_bytes": 2610,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "5f425b83a56f2f56e2dd354222a8cbc5da1a5d674eb642085c9a9bdaa32811d9"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/resource.h",
+          "size_bytes": 446,
+          "mtime_utc": "2010-12-23T18:04:30Z",
+          "sha256": "2f9eecb63997f7eb5646778a07b0cb67718dde05ad9bd28c4e52fd75eae84d98"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/sample_model.cpp",
+          "size_bytes": 1950,
+          "mtime_utc": "2011-01-22T21:34:24Z",
+          "sha256": "9552971f13b5b130100c2c2903be0918fec7945e96ff88af70436a5eee2e5739"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/sample_model.hpp",
+          "size_bytes": 456,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "a72ee6f2db7e6c93199bc567e1a54c3f49ef4b9c77b0b445c0da53ce3efa4975"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/sh_process.hpp",
+          "size_bytes": 4320,
+          "mtime_utc": "2010-07-02T22:41:50Z",
+          "sha256": "a6fb3dacf6471a583fa29d279f5d87d244e2fad3e1783eb3f54a1c4bc53fa5e5"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/shaping_model.hpp",
+          "size_bytes": 3515,
+          "mtime_utc": "2010-05-27T18:43:24Z",
+          "sha256": "8751e117f56093d7710a192ace894a974d2f7ed70e2fcfa6600cf6530205b643"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/space_mapping.h",
+          "size_bytes": 1319,
+          "mtime_utc": "2006-03-31T02:53:58Z",
+          "sha256": "f601c0dcb255196f9995200596b236ee6b00e5fe4539eff0df3cd8ccaca57973"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/space_mapping.hpp",
+          "size_bytes": 1269,
+          "mtime_utc": "2007-09-21T12:58:48Z",
+          "sha256": "f01b1052cd760f92f6396f28ff87b2ef86e4235fa646ec9ee197042fc8f01335"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/stdafx.h",
+          "size_bytes": 1305,
+          "mtime_utc": "2011-01-24T16:50:36Z",
+          "sha256": "931075cb2268cf3b7d0556b479dc4a421b9dfa8124a8116c2ac1bf144af0478e"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/tessellated_icosahedron.hpp",
+          "size_bytes": 12703,
+          "mtime_utc": "2010-05-27T21:55:42Z",
+          "sha256": "439991be0fdbfc36f532323bfad082f707c437c0ac2587f8c845066c141718f6"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi/voxel.hpp",
+          "size_bytes": 1317,
+          "mtime_utc": "2007-08-25T03:32:36Z",
+          "sha256": "19c2e7d86df2a0cec6761bbefce40d27ba9b3e9628444941316fe26b0580ca6a"
+        },
+        {
+          "rel_path": "2011_03/libs/dsi_interface_static_link.h",
+          "size_bytes": 1090,
+          "mtime_utc": "2011-02-03T23:01:58Z",
+          "sha256": "3894ea643b227a2c90d9d3295ecb4f2beb4d769421b7758d8f5ecedf60ae3c5b"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/adler32.c",
+          "size_bytes": 5048,
+          "mtime_utc": "2011-02-04T17:23:12Z",
+          "sha256": "81600f9eaf1f57ab1529d898920250d671684da5d74aaa157c96cc0abf4acddd"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/compress.c",
+          "size_bytes": 2520,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "dfc5354f2fc5ad23af198562c244dbae6279907f4b566b842c6699a8834a985f"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/crc32.c",
+          "size_bytes": 13681,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "29e0ca6e01be744d1c6ac019cf2845bea5e1198c23d7082b1e1de0f76d7f2e12"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/crc32.h",
+          "size_bytes": 30568,
+          "mtime_utc": "2003-01-05T16:53:34Z",
+          "sha256": "b8252ca25db989e06910c09b031a328a18ab9c32fb3ab6e6f5c98c0e2b0089cb"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/deflate.c",
+          "size_bytes": 67992,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "101f7b585462c8ee8fc8c71978de8393a1c9e57499fce6ee8f227328cd516315"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/deflate.h",
+          "size_bytes": 12672,
+          "mtime_utc": "2010-04-19T04:00:46Z",
+          "sha256": "96399c109707e12ced9f25d088c1bf6edb0435453e32ae962de5808e1b948270"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzclose.c",
+          "size_bytes": 678,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "94446cf8cde67c30e64d0a335b0c941fd3fbad2e77f30180d12e61f9c2a5a6b8"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzguts.h",
+          "size_bytes": 4677,
+          "mtime_utc": "2010-04-18T19:28:32Z",
+          "sha256": "cd9eae44768d9d20807891235d1865eaef000bbaaa17db30ab93c40f394ff081"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzlib.c",
+          "size_bytes": 14071,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "7a6d80cd56732262126a12632057729b4a5fc0c2e913caaa5dcc505c47cae6f8"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzlib_interface.cpp",
+          "size_bytes": 1051,
+          "mtime_utc": "2010-06-01T01:41:56Z",
+          "sha256": "c2a7a9fe79600bba3c352aa29702d0e6eb1c38c7db586d6291485e5026ad2ee7"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzread.c",
+          "size_bytes": 20574,
+          "mtime_utc": "2011-02-04T17:23:36Z",
+          "sha256": "d6fa9ae8977107662d809a1bb8f6c10390b07a7aec845c480d378b8b2b4ace46"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/gzwrite.c",
+          "size_bytes": 14602,
+          "mtime_utc": "2011-02-04T17:23:30Z",
+          "sha256": "36992244739127c917ec70a879609b3482468871f0cf741649fab84b48d4f751"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/infback.c",
+          "size_bytes": 22622,
+          "mtime_utc": "2011-02-04T17:23:20Z",
+          "sha256": "52c1cbdf99250ca08bbf2011cf6ba996a0511cba0749f2bb2eb9c906460b0fd3"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inffast.c",
+          "size_bytes": 13439,
+          "mtime_utc": "2010-04-19T04:16:24Z",
+          "sha256": "f9439fbfad6112b155c1ede0b5c409a83c38096e741187f0ecb974f9babcac03"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inffast.h",
+          "size_bytes": 427,
+          "mtime_utc": "2010-04-19T04:16:02Z",
+          "sha256": "7d8c1c873ce9bc346ad6005bb9d75cce5c6352aaf7395385be216a9452a34908"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inffixed.h",
+          "size_bytes": 6343,
+          "mtime_utc": "2002-11-24T23:44:58Z",
+          "sha256": "88a340c8e628d56682a99c3a9a38e44fafeb8b4c609e0df85ea17c66011e0f42"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inflate.c",
+          "size_bytes": 52623,
+          "mtime_utc": "2010-01-24T08:27:16Z",
+          "sha256": "0564169c9fefb4825493cb60b065b3b978c356ec2672a8150b7b73057f5d5215"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inflate.h",
+          "size_bytes": 6399,
+          "mtime_utc": "2009-12-26T00:32:08Z",
+          "sha256": "36e5300408aa55a175a7d9be6b2f25dc0c5f80d79b2115fe43a2fe531e84775d"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inftrees.c",
+          "size_bytes": 13769,
+          "mtime_utc": "2010-04-20T04:12:22Z",
+          "sha256": "5ab037f39e03f3c903a568d1f96614d49a5d1360dac9428adfcda674e56c8bf7"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/inftrees.h",
+          "size_bytes": 2928,
+          "mtime_utc": "2010-04-19T04:15:26Z",
+          "sha256": "c510b36402784b1f898be3b049b923469aa92701de2d9195aed19f6b65c0dce2"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/trees.c",
+          "size_bytes": 45242,
+          "mtime_utc": "2010-04-19T04:03:44Z",
+          "sha256": "e225bcf76be1df0fe603f2f68eb6c3a64d8da3698e862d5bec76c9be21c404d6"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/trees.h",
+          "size_bytes": 8472,
+          "mtime_utc": "2010-04-18T17:32:38Z",
+          "sha256": "bb0a9d3ca88ee00c81adb7c636e73b97085f6ef1b52d6d58edbe2b6dc3adeb4d"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/uncompr.c",
+          "size_bytes": 1994,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "5c325a0a28c5fd5814dbd191a7a08e700f8c20e048127306388fb500250c5d62"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/zconf.h",
+          "size_bytes": 13375,
+          "mtime_utc": "2010-04-18T17:58:06Z",
+          "sha256": "78eede3c265117bc8a1b0cb042e2ba8333fdbba6b78eb25094eb52b1fdc04bed"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/zlib.h",
+          "size_bytes": 78868,
+          "mtime_utc": "2011-02-04T17:17:46Z",
+          "sha256": "7b3f6434393512a4ccaaacf19cc9fb7e99c2a0a83de8c58bc2a960286ad51811"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/zutil.c",
+          "size_bytes": 7313,
+          "mtime_utc": "2011-02-04T17:23:02Z",
+          "sha256": "e50668dfc8ea207a2b6ef8b677b07b675de7f6634bec22274de4fb988c3f5448"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib/zutil.h",
+          "size_bytes": 7153,
+          "mtime_utc": "2010-04-18T19:29:24Z",
+          "sha256": "65c868c99d5fcf336b9bf2110bbfc21d51ea972fbec613befc91e0b62d62e8f1"
+        },
+        {
+          "rel_path": "2011_03/libs/gzlib_static_link.hpp",
+          "size_bytes": 821,
+          "mtime_utc": "2011-02-04T16:12:34Z",
+          "sha256": "ec4f3acdc467c751fc5a21893d9ccc5eb46532dd9b787ef3af37448a8caec130"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mapping.cpp",
+          "size_bytes": 52,
+          "mtime_utc": "2011-01-22T03:58:22Z",
+          "sha256": "791a03a1b32166c94bcad1d3bac03007aed90c2e3f6c79f2c0365c6859aaf03a"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mapping.h",
+          "size_bytes": 111,
+          "mtime_utc": "2011-01-22T03:58:22Z",
+          "sha256": "7c608df159b94dc9df25d3409d96ad89e7a38421cf57b69cc74744ef698bd19f"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mapping.pro",
+          "size_bytes": 464,
+          "mtime_utc": "2011-01-22T04:14:48Z",
+          "sha256": "99658ded69e8bcd93b34120d1d086d35b050995789dfc168244d0e3c9f38e893"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mapping.pro.user",
+          "size_bytes": 8027,
+          "mtime_utc": "2011-01-27T17:35:22Z",
+          "sha256": "a50a76aa7fbfc35e816a3a1fac15ce1128f92ec62f516bbc5137047c7f1d6e06"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mapping_interface.cpp",
+          "size_bytes": 668,
+          "mtime_utc": "2011-02-03T23:02:20Z",
+          "sha256": "f76e900606178d39cd04648628f3190b46a788e3acefac97a91d0d13f4d78726"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mni_norm.cpp",
+          "size_bytes": 4813,
+          "mtime_utc": "2011-02-03T23:00:42Z",
+          "sha256": "d5c3f2917b991acd2d911460bb7bf9824c92c953746a3948f4f3f5dee385d631"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mni_norm.hpp",
+          "size_bytes": 544,
+          "mtime_utc": "2011-02-03T23:01:28Z",
+          "sha256": "b471def38165fa436e43c793cc79d540dce6707dab5d821a9049edb9e3282df0"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/mni_norm.hpp~",
+          "size_bytes": 547,
+          "mtime_utc": "2011-02-03T22:29:46Z",
+          "sha256": "316aa139e5fd7d11db5c6d8799aede4c4dcdaacfdc2918239e6afd038b4642f6"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/talairach.cpp",
+          "size_bytes": 7494,
+          "mtime_utc": "2011-01-22T04:20:52Z",
+          "sha256": "15a2b7d7d5371611943379b17034b1eb6fb57a12ca0e6f1ff5be3002df835e78"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/talairach.cpp.orig",
+          "size_bytes": 7237,
+          "mtime_utc": "2011-01-22T04:20:38Z",
+          "sha256": "75aa0526af13fcff54b3c6c8fb161364df9ca4c6f4039c603b858d40da1c0f8d"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping/talairach.hpp",
+          "size_bytes": 2174,
+          "mtime_utc": "2011-01-22T04:20:16Z",
+          "sha256": "80b93a69397819421c44b25f00259e53289018eef20e64e55141290ad2846f8b"
+        },
+        {
+          "rel_path": "2011_03/libs/mapping_static_link.h",
+          "size_bytes": 470,
+          "mtime_utc": "2011-01-22T04:23:16Z",
+          "sha256": "4ab8bfb73788bc3b7268cc027ec2b851b3fc758bf17f9b2f3de9878e0de5baf3"
+        },
+        {
+          "rel_path": "2011_03/libs/mat_file.hpp",
+          "size_bytes": 12302,
+          "mtime_utc": "2011-02-03T22:57:24Z",
+          "sha256": "a8578ab1a12ac614869eefa4d74106c6575e9b0d4b402b43dbb5755dd5a35a84"
+        },
+        {
+          "rel_path": "2011_03/libs/odf_fem_interface_static_link.hpp",
+          "size_bytes": 452,
+          "mtime_utc": "2010-05-26T14:35:48Z",
+          "sha256": "81211997ef108c261d1beaf77855ae2d50da8b0860a4a879b86c91f67aa55bba"
+        },
+        {
+          "rel_path": "2011_03/libs/prog_interface_static_link.h",
+          "size_bytes": 275,
+          "mtime_utc": "2010-06-03T04:23:52Z",
+          "sha256": "19ad80680252f8af1403df6cea54f95fba92435a6b82b4d55c337916b921a7cf"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/basic_process.hpp",
+          "size_bytes": 27264,
+          "mtime_utc": "2010-09-03T20:16:46Z",
+          "sha256": "9f36ba9fa58809f375b4f4c3e4f0974a593a2a304158c4d67f8f79400b88ab80"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/basic_seed_process.hpp",
+          "size_bytes": 1296,
+          "mtime_utc": "2010-09-03T19:04:44Z",
+          "sha256": "3522a5e7c9bc2f29f695a23d73868f357277c0462c716a45039ed7d33ef618aa"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/fib_data.hpp",
+          "size_bytes": 18875,
+          "mtime_utc": "2011-02-03T23:06:32Z",
+          "sha256": "43dc7fec00e91fe379126f268941a4fd3288ea2d9152246fb0a2f0a0c03a3761"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/fib_data.hpp.orig",
+          "size_bytes": 16875,
+          "mtime_utc": "2011-01-25T18:17:38Z",
+          "sha256": "d0a000e7ff60169875967d853aa73551de89c3311dc43551c188f86907cf36d0"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/interpolation_process.cpp",
+          "size_bytes": 2826,
+          "mtime_utc": "2010-06-17T19:37:32Z",
+          "sha256": "6fade38f7acda65ab13f9bd9e6d7d53b433eebf0862fca7b9de8d7643dec3f72"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/interpolation_process.hpp",
+          "size_bytes": 1237,
+          "mtime_utc": "2010-05-25T15:45:52Z",
+          "sha256": "224c7f90ef8e0b385e64f0eca6ebd91e680791254cadcb1cd88446725363b7d0"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/odf_interpolation.hpp",
+          "size_bytes": 3693,
+          "mtime_utc": "2010-05-25T15:47:22Z",
+          "sha256": "68938cce0ece01a2573848a1588979598e95d7a651e2938f52548df481d01852"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/roi.hpp",
+          "size_bytes": 3245,
+          "mtime_utc": "2009-11-21T16:12:28Z",
+          "sha256": "73fa4bf501159b7427f0a4b5f4b8fcba243b40bb6926906ddf94f9bdaee5dbfe"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/stream_line.hpp",
+          "size_bytes": 4139,
+          "mtime_utc": "2010-06-01T21:14:02Z",
+          "sha256": "3b32932cebd8c2a1647aa0524c0ad0d605a4cd646b498d5a9e39d43e22dacf56"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tracking_info.hpp",
+          "size_bytes": 1899,
+          "mtime_utc": "2010-04-14T19:11:06Z",
+          "sha256": "6b297d9072c5c0fcbd34c75b6e32b8e27e816e038d71dbb1f9fe67aaf4decd72"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tracking_interface_imp.cpp",
+          "size_bytes": 12421,
+          "mtime_utc": "2011-02-03T23:09:10Z",
+          "sha256": "58481892020cfd77555ec4003a0df2db5e547d9ca18fc116bd128d9af67e7bd8"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tracking_method.hpp",
+          "size_bytes": 1520,
+          "mtime_utc": "2010-06-17T18:11:34Z",
+          "sha256": "9fa82660d96f9521779ee57f3900e855772bc455cc2e8e5b7350e913b50e6ab5"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tracking_model.hpp",
+          "size_bytes": 10811,
+          "mtime_utc": "2011-02-03T23:08:36Z",
+          "sha256": "64c6d095bf853c0dda61e912c5b62fd61830852b299b7b91642e82246ccafed9"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tracking_utility.hpp",
+          "size_bytes": 781,
+          "mtime_utc": "2007-03-23T11:48:44Z",
+          "sha256": "019d6537f66439a501c934216631cb533677cf646517ad698366139f116a61ba"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tract_cluster.cpp",
+          "size_bytes": 8248,
+          "mtime_utc": "2011-02-03T22:36:22Z",
+          "sha256": "e6c43d256aed9465f183c1526733da07e81addde44c71b499a76ee776c91bc6a"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking/tract_cluster.hpp",
+          "size_bytes": 3696,
+          "mtime_utc": "2011-02-03T22:36:48Z",
+          "sha256": "594f8d729295b1156d4cf78fea2c6a78c945bdb96e961eaf8c1c168a16b51aec"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking_static_link.h",
+          "size_bytes": 3015,
+          "mtime_utc": "2011-02-03T23:09:28Z",
+          "sha256": "306eaa00983e20a7f1031504fc1f17a57211ea6e774f24a1d0438d94f1c38421"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking_thread/tracking_thread_interface_imp.cpp",
+          "size_bytes": 7971,
+          "mtime_utc": "2011-02-03T23:09:42Z",
+          "sha256": "c08a078850bfb3e5a88433efc5a7c1883529d9514fec79842263aba135b649ac"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking_thread/tract_model.cpp",
+          "size_bytes": 23187,
+          "mtime_utc": "2011-02-03T23:15:04Z",
+          "sha256": "74074103671ded43cc034ae66d0644501eb91abb718a177ee900e8f3e4037eca"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking_thread/tract_model.hpp",
+          "size_bytes": 2908,
+          "mtime_utc": "2011-02-03T23:10:22Z",
+          "sha256": "63fc1bba85536013ad1775a04422e65ce5452b0aea3c369a9f005af7901060ef"
+        },
+        {
+          "rel_path": "2011_03/libs/tracking_thread_static_link.h",
+          "size_bytes": 2404,
+          "mtime_utc": "2011-02-03T23:09:42Z",
+          "sha256": "00fb9c7a9a6594b3c445c4a8f2a929c35a31517bb22fffc060bcc992d53e06dc"
+        },
+        {
+          "rel_path": "2011_03/libs/utility/prog_interface.cpp",
+          "size_bytes": 1664,
+          "mtime_utc": "2011-01-25T03:51:50Z",
+          "sha256": "ce1d6b875cd053b8768507f10f896aca43b7b1d64437ad656c17c1b20b4344a9"
+        },
+        {
+          "rel_path": "2011_03/main.cpp",
+          "size_bytes": 446,
+          "mtime_utc": "2011-01-31T19:09:48Z",
+          "sha256": "7527cfa05f0c17c84cabcd93916aa5897ac418f021e9182d8c0992c24e6002cc"
+        },
+        {
+          "rel_path": "2011_03/mainwindow.cpp",
+          "size_bytes": 6805,
+          "mtime_utc": "2011-02-04T16:13:42Z",
+          "sha256": "16ca55abbeba1378f64618367e488a038a2bcd3e2ca77e39ff6b9022c4783005"
+        },
+        {
+          "rel_path": "2011_03/mainwindow.h",
+          "size_bytes": 849,
+          "mtime_utc": "2011-01-31T18:09:12Z",
+          "sha256": "f16b23dfcedf3f7719451ccbf112ae311d8e4934b77540be8088a81aa5ce538e"
+        },
+        {
+          "rel_path": "2011_03/mainwindow.ui",
+          "size_bytes": 3787,
+          "mtime_utc": "2011-02-03T06:13:08Z",
+          "sha256": "6c26cc6d27f843bf29233a0d8d2f1f21891ce9ab81ff543035b79aeae7261f68"
+        },
+        {
+          "rel_path": "2011_03/Makefile",
+          "size_bytes": 5868,
+          "mtime_utc": "2011-02-04T17:35:56Z",
+          "sha256": "94881120575b47ebfed5c87a97d6e765e7dfe41d733931f0693694d7c0eb8952"
+        },
+        {
+          "rel_path": "2011_03/Makefile.Debug",
+          "size_bytes": 25054,
+          "mtime_utc": "2011-02-04T17:35:56Z",
+          "sha256": "616548f11b62fa4ba34d64d460dd74da272c82610800c38d759911d141f1e13f"
+        },
+        {
+          "rel_path": "2011_03/Makefile.Release",
+          "size_bytes": 25651,
+          "mtime_utc": "2011-02-04T17:35:56Z",
+          "sha256": "d53655465ad6f42b5a6ae6356a66ab673ab56ab299c4846073e8cc126ecd2f55"
+        },
+        {
+          "rel_path": "2011_03/object_script.dsi_studio.Debug",
+          "size_bytes": 1326,
+          "mtime_utc": "2011-02-04T17:35:56Z",
+          "sha256": "417ac368197dfce99e8fa6277d98b8da8aa9fd4903d1ba5fbcedd888fb11df5d"
+        },
+        {
+          "rel_path": "2011_03/object_script.dsi_studio.Release",
+          "size_bytes": 1432,
+          "mtime_utc": "2011-02-04T17:35:56Z",
+          "sha256": "7d038fe504a88e386c949d6516b393490857b515d485ca7a00c240630835e8af"
+        },
+        {
+          "rel_path": "2011_03/opengl/glwidget.cpp",
+          "size_bytes": 18503,
+          "mtime_utc": "2011-02-03T21:58:52Z",
+          "sha256": "0f1d14124bb693e3334d988cdb476c806c98e3e5e75b2fe175249229ecf3c504"
+        },
+        {
+          "rel_path": "2011_03/opengl/glwidget.cpp.orig",
+          "size_bytes": 18410,
+          "mtime_utc": "2011-01-29T22:48:10Z",
+          "sha256": "cb24a3f82338902e1b0832c8e0780061f793e0bc70593e4e8f41ef2adb460f11"
+        },
+        {
+          "rel_path": "2011_03/opengl/glwidget.h",
+          "size_bytes": 932,
+          "mtime_utc": "2011-02-03T18:10:18Z",
+          "sha256": "3e9a7c6183c61424b2d30ada4740058b267a3dfd27a7a4d595a4282ad011a145"
+        },
+        {
+          "rel_path": "2011_03/opengl/renderingtablewidget.cpp",
+          "size_bytes": 10881,
+          "mtime_utc": "2011-02-04T18:07:46Z",
+          "sha256": "9a861188c9d108457e9ff1d786d265cf6b40e05009da0f681f7a4b9d38c363a3"
+        },
+        {
+          "rel_path": "2011_03/opengl/renderingtablewidget.cpp.orig",
+          "size_bytes": 8800,
+          "mtime_utc": "2011-02-02T15:13:56Z",
+          "sha256": "4b7745a2c4873ce7c2281466d70402980b074769d6c04bdc04d3442fc2905ccf"
+        },
+        {
+          "rel_path": "2011_03/opengl/renderingtablewidget.h",
+          "size_bytes": 3572,
+          "mtime_utc": "2011-02-03T04:54:26Z",
+          "sha256": "f53939c3b59b8db470971a4545fa8ecccd4f82a9aaee73ffbaa33928b5054892"
+        },
+        {
+          "rel_path": "2011_03/qcolorcombobox.cpp",
+          "size_bytes": 568,
+          "mtime_utc": "2011-02-02T17:09:16Z",
+          "sha256": "5b9a0c1302648e40b0693ff0561c3be1e5c64a4c557f92c2ffe650a04af39e5e"
+        },
+        {
+          "rel_path": "2011_03/qcolorcombobox.h",
+          "size_bytes": 452,
+          "mtime_utc": "2011-02-02T15:05:26Z",
+          "sha256": "e092070daeea6bf905a00934c678ba2f405a59a046ef3c99e11912721f1253a5"
+        },
+        {
+          "rel_path": "2011_03/reconstruction/reconstruction_window.cpp",
+          "size_bytes": 10589,
+          "mtime_utc": "2011-01-31T18:44:42Z",
+          "sha256": "a0a41f172aadf40e13e11f1f494bc3b9bc6fe2a2e74981c30c9621bb0bc7d792"
+        },
+        {
+          "rel_path": "2011_03/reconstruction/reconstruction_window.h",
+          "size_bytes": 880,
+          "mtime_utc": "2011-01-26T02:40:40Z",
+          "sha256": "648dd0fdef5900f544311a8f174d9c5d0fbce0e5167f65370672dd783ad4d5fd"
+        },
+        {
+          "rel_path": "2011_03/reconstruction/reconstruction_window.ui",
+          "size_bytes": 13148,
+          "mtime_utc": "2011-01-26T22:14:52Z",
+          "sha256": "756fbc46f15b16017a600761028dd54a350b65dd01b331d4292b6500be835abc"
+        },
+        {
+          "rel_path": "2011_03/resource.qrc",
+          "size_bytes": 537,
+          "mtime_utc": "2011-02-03T06:06:40Z",
+          "sha256": "5a09bc75151571fbbc4799404230f4d8ddadd966b7655927a70d9d4de56b29b1"
+        },
+        {
+          "rel_path": "2011_03/SliceModel.cpp",
+          "size_bytes": 8398,
+          "mtime_utc": "2011-01-25T18:51:50Z",
+          "sha256": "d7437c7bda0397b11bb23e38be69b2d0d68d30fe815a343aab3dcaae8061c207"
+        },
+        {
+          "rel_path": "2011_03/SliceModel.h",
+          "size_bytes": 4247,
+          "mtime_utc": "2011-02-03T02:10:08Z",
+          "sha256": "a9268df77573b9b6f4b32d714206fe3cafc591917e605ea7aac3ab3b9e20632f"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/RegionModel.cpp",
+          "size_bytes": 5990,
+          "mtime_utc": "2011-01-27T01:18:32Z",
+          "sha256": "4f9fe84a64695803e1d8db95536b15dedf77a7c61a73f7941dadef7ff9c5cfdc"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/RegionModel.h",
+          "size_bytes": 1483,
+          "mtime_utc": "2011-01-27T01:15:52Z",
+          "sha256": "84914da2d1e5f8d93a8eb6548c303fd646d787ed2286499f33b2bbdae043862a"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/Regions.cpp",
+          "size_bytes": 6966,
+          "mtime_utc": "2011-02-03T22:41:18Z",
+          "sha256": "f11f63a7fbcb1435a4dc6e8bb4f44e9fa0c26decff78a97f581ff8c42e05e87b"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/Regions.h",
+          "size_bytes": 2657,
+          "mtime_utc": "2011-02-03T22:38:02Z",
+          "sha256": "fce94985515fcad63f67eb43adcf275a968e8bcdcc95cbc67f097c4ee17891b4"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/regiontablewidget.cpp",
+          "size_bytes": 8302,
+          "mtime_utc": "2011-02-03T22:40:50Z",
+          "sha256": "5b52ba73a5cbae7776623ffe9c85121b7d14f3d81367bab13f7136307d822df2"
+        },
+        {
+          "rel_path": "2011_03/tracking/region/regiontablewidget.h",
+          "size_bytes": 1635,
+          "mtime_utc": "2011-02-03T22:38:16Z",
+          "sha256": "2bfd4aa83d6d248beb3ffb4831bcf99f3252361a1ad396d61befd07cc6b3f9f9"
+        },
+        {
+          "rel_path": "2011_03/tracking/slice_view_scene.cpp",
+          "size_bytes": 13568,
+          "mtime_utc": "2011-02-03T22:40:20Z",
+          "sha256": "a3578569aba8b40a81fc48e5f8fb96942e01324e004e0214ac58c15fb11b79f2"
+        },
+        {
+          "rel_path": "2011_03/tracking/slice_view_scene.h",
+          "size_bytes": 1326,
+          "mtime_utc": "2011-01-29T06:22:04Z",
+          "sha256": "9f2bb4f303659262cff08d3242163bfd9df920abe8507de4689f6cd835644ef2"
+        },
+        {
+          "rel_path": "2011_03/tracking/tracking_window.cpp",
+          "size_bytes": 8951,
+          "mtime_utc": "2011-02-03T22:38:54Z",
+          "sha256": "08cd7e2d2801c5e0d89af38ec62b4c8ed62aec4caca791f8a5fe349dd3b1b47e"
+        },
+        {
+          "rel_path": "2011_03/tracking/tracking_window.h",
+          "size_bytes": 1591,
+          "mtime_utc": "2011-02-03T22:39:24Z",
+          "sha256": "617239f1f70fb5978ee1e8c9b99a5ae0c08d1d1f3a047351202d16c088e3dc6b"
+        },
+        {
+          "rel_path": "2011_03/tracking/tracking_window.ui",
+          "size_bytes": 28939,
+          "mtime_utc": "2011-02-03T18:00:46Z",
+          "sha256": "d8651bbec690d6e36502f29089df596b3b27164ae937aa115f4f7cbaf978738e"
+        },
+        {
+          "rel_path": "2011_03/tracking/tract/tracttablewidget.cpp",
+          "size_bytes": 5135,
+          "mtime_utc": "2011-02-03T23:16:48Z",
+          "sha256": "bc3408d476858202972c93ea1b455753f2b98a4d255443fc82fc72ff47a12439"
+        },
+        {
+          "rel_path": "2011_03/tracking/tract/tracttablewidget.h",
+          "size_bytes": 1008,
+          "mtime_utc": "2011-01-29T22:43:48Z",
+          "sha256": "758428bf2e3d5037c412f57a2eb4bfc1bd46cb375752d7a141e904fd5b9d726d"
+        },
+        {
+          "rel_path": "2011_03/ui_dicom_parser.h",
+          "size_bytes": 9008,
+          "mtime_utc": "2011-02-03T22:54:16Z",
+          "sha256": "723877f2119c9b50763fdb40a8cfc48b6e5783018a047c7423e51aede36197e4"
+        },
+        {
+          "rel_path": "2011_03/ui_mainwindow.h",
+          "size_bytes": 5980,
+          "mtime_utc": "2011-02-03T22:54:16Z",
+          "sha256": "002fc1f4c9209d9b7e2f03634b7f4ef51b2b8415acefdeb4b65f8906cbc3835f"
+        },
+        {
+          "rel_path": "2011_03/ui_reconstruction_window.h",
+          "size_bytes": 17071,
+          "mtime_utc": "2011-02-03T22:54:16Z",
+          "sha256": "255174ed48feedb3dae3951e02b3de88ac45fbd5678abcb3f790250401aa6053"
+        },
+        {
+          "rel_path": "2011_03/ui_tracking_window.h",
+          "size_bytes": 34247,
+          "mtime_utc": "2011-02-03T22:54:16Z",
+          "sha256": "cd0d622eb38433b066638d24ba459b240720cd4bc88d99a62f77961c1ae13673"
+        }
+      ]
+    },
+    {
+      "asset_name": "2012_04__dsi_studio_legacy.zip",
+      "version": "2012_04",
+      "os_platform": "Windows (Legacy 2006-2012)",
+      "packaging_mode": "deterministic_zip_of_original_folder",
+      "source_dropbox_path": "/DSI Studio/previous_version/2012_04",
+      "source_file_count": 9,
+      "source_total_bytes": 21996093,
+      "withheld_inner_files": [],
+      "size_bytes": 8039676,
+      "sha256": "911bd582c50bdb9fe397923f20ad688c6ec1c8b7f1656a79e9e90aaf122fac3d",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2012_04__dsi_studio_legacy.zip",
+      "inner_files": [
+        {
+          "rel_path": "2012_04/dsi_studio.exe",
+          "size_bytes": 12739072,
+          "mtime_utc": "2012-04-11T18:33:08Z",
+          "sha256": "92c82e60475451d281f0a6ac1a1a802f49096eed0ca2683dbd8920edfcb647f6"
+        },
+        {
+          "rel_path": "2012_04/gqi_template.gz",
+          "size_bytes": 1620592,
+          "mtime_utc": "2010-02-11T06:41:58Z",
+          "sha256": "b042a61f5a642e8bfe94fce1686cf7d4c66352878dae7f89dfc17c00831fa845"
+        },
+        {
+          "rel_path": "2012_04/labels.bin",
+          "size_bytes": 67592,
+          "mtime_utc": "2009-03-13T14:23:47Z",
+          "sha256": "c86b9e45f3ab80f7c39c377a471bb3a33e2e6cf31357c5500b27382700ebd786"
+        },
+        {
+          "rel_path": "2012_04/libboost_program_options-mgw45-mt-1_45.dll",
+          "size_bytes": 633008,
+          "mtime_utc": "2011-01-24T04:17:18Z",
+          "sha256": "c6222e0dbb9a596463449584bfccdb0f21d4a46110334e756484aac0cb3dad4d"
+        },
+        {
+          "rel_path": "2012_04/libboost_thread-mgw45-mt-1_45.dll",
+          "size_bytes": 159906,
+          "mtime_utc": "2011-01-24T04:19:53Z",
+          "sha256": "df87e206e3f58a6066af8c11cfeb178a74bb8ecdcf6022d95876b90254f57e90"
+        },
+        {
+          "rel_path": "2012_04/libgcc_s_dw2-1.dll",
+          "size_bytes": 43008,
+          "mtime_utc": "2009-06-22T18:42:42Z",
+          "sha256": "b35f2a8f4c8f1833f3cdec20739c58e295758ce22021d03d4335043148bd7610"
+        },
+        {
+          "rel_path": "2012_04/libstdc++-6.dll",
+          "size_bytes": 879630,
+          "mtime_utc": "2011-01-07T21:35:15Z",
+          "sha256": "53f0d90709d68d956928a86ba4d8f0addab86bb84e469cdfaa8d815e7948ada7"
+        },
+        {
+          "rel_path": "2012_04/mni_mask.bin",
+          "size_bytes": 517845,
+          "mtime_utc": "2010-12-23T18:02:27Z",
+          "sha256": "0d66f1f20084911ff84da0a9b4cfcb28093db91cd67620817d365002a4913db1"
+        },
+        {
+          "rel_path": "2012_04/talairach.bin",
+          "size_bytes": 5335440,
+          "mtime_utc": "2009-03-13T16:54:15Z",
+          "sha256": "382caebfbf8a43fbb88523d6bc652e92ecfbf5c709499252e2a49e65e1d774f3"
+        }
+      ]
+    },
+    {
+      "asset_name": "2016_07__dsi_studio.zip",
+      "version": "2016_07",
+      "original_filename": "dsi_studio.zip",
+      "os_platform": "Windows x86 (32-bit)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_07/dsi_studio.zip",
+      "source_mtime_utc": "2016-07-26T19:25:40Z",
+      "size_bytes": 71250375,
+      "sha256": "ba633fb4193b04ded9df0b1cab328d0bbaa7285e47414ecf56dafcd969016797",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_07__dsi_studio.zip"
+    },
+    {
+      "asset_name": "2016_07__dsi_studio_64.dmg",
+      "version": "2016_07",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_07/dsi_studio_64.dmg",
+      "source_mtime_utc": "2016-07-11T03:27:25Z",
+      "size_bytes": 58928296,
+      "sha256": "ef6a97ffb87c7c5ad5620068a589755adf9ca2affb87f30076f739d6fdd54fa3",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_07__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2016_07__dsi_studio_64.zip",
+      "version": "2016_07",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_07/dsi_studio_64.zip",
+      "source_mtime_utc": "2016-07-26T19:25:37Z",
+      "size_bytes": 73556763,
+      "sha256": "57e7e4dce5531832ac19572c6329d16983e56da28a0665800dce6ba664cbf1fb",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_07__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2016_09__dsi_studio.zip",
+      "version": "2016_09",
+      "original_filename": "dsi_studio.zip",
+      "os_platform": "Windows x86 (32-bit)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_09/dsi_studio.zip",
+      "source_mtime_utc": "2016-09-09T17:58:35Z",
+      "size_bytes": 71257300,
+      "sha256": "26712d080db1b0560befdc8b080ae4f4d4a19b4ad8802acaa8e1cd5c46591022",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_09__dsi_studio.zip"
+    },
+    {
+      "asset_name": "2016_09__dsi_studio_64.dmg",
+      "version": "2016_09",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_09/dsi_studio_64.dmg",
+      "source_mtime_utc": "2016-09-07T03:02:32Z",
+      "size_bytes": 66308737,
+      "sha256": "f2636ef12035d2c80535c802ab6f051dd672e10dd6337d3e790fec3bd639be72",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_09__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2016_09__dsi_studio_64.zip",
+      "version": "2016_09",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2016_09/dsi_studio_64.zip",
+      "source_mtime_utc": "2016-09-09T17:58:33Z",
+      "size_bytes": 73568356,
+      "sha256": "5e26a1291b9c70706757fcb679cbc5f6a805e30b5109d609a16b86c76234fbc7",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2016_09__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2017_08__dsi_studio_64.dmg",
+      "version": "2017_08",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2017_08/dsi_studio_64.dmg",
+      "source_mtime_utc": "2018-03-02T04:52:32Z",
+      "size_bytes": 73814469,
+      "sha256": "9dd4dd3d7e95e65fa9b4479ce64993690522bd41137e89515d56fb141bc5fcad",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2017_08__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2017_08__dsi_studio_64.zip",
+      "version": "2017_08",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2017_08/dsi_studio_64.zip",
+      "source_mtime_utc": "2018-03-02T04:49:59Z",
+      "size_bytes": 59045905,
+      "sha256": "d535f4f391e8c7c5de6c97fd69789f1bf6b25d6c3a969e18119d4aad422ff534",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2017_08__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2017_11__dsi_studio_64.dmg",
+      "version": "2017_11",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2017_11/dsi_studio_64.dmg",
+      "source_mtime_utc": "2018-03-02T04:52:07Z",
+      "size_bytes": 140847739,
+      "sha256": "c092d210662594b2fc31c98d3c437c4dc81bb51f515728f6820efedfa2145484",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2017_11__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2017_11__dsi_studio_64.zip",
+      "version": "2017_11",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2017_11/dsi_studio_64.zip",
+      "source_mtime_utc": "2018-03-02T04:50:55Z",
+      "size_bytes": 125953031,
+      "sha256": "57b644fb54bc2ac43672802b52460e0c4187810801f29cbd9b958bee8fdfd7cf",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2017_11__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2018_01__dsi_studio_64.dmg",
+      "version": "2018_01",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2018_01/dsi_studio_64.dmg",
+      "source_mtime_utc": "2018-01-19T05:06:29Z",
+      "size_bytes": 141315330,
+      "sha256": "2ce791fe7d9ed8fa7321cd3b53534d1398de6578314a3ec8836a150668c7dcb7",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2018_01__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2018_01__dsi_studio_64.zip",
+      "version": "2018_01",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2018_01/dsi_studio_64.zip",
+      "source_mtime_utc": "2018-02-21T17:19:50Z",
+      "size_bytes": 126030246,
+      "sha256": "cfe257adbca1593f20c9c999928e24e7b2030ad7c2fc4717c4707169ad8c1de6",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2018_01__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2018_06__dsi_studio_64.zip",
+      "version": "2018_06",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2018_06/dsi_studio_64.zip",
+      "source_mtime_utc": "2018-06-05T21:07:57Z",
+      "size_bytes": 194355771,
+      "sha256": "2ef87b6b3385ede78bba8f527b3b7588464222c2dc06a88b791625f9422f5b7b",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2018_06__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2019_05__dsi_studio_64.dmg",
+      "version": "2019_05",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2019_05/dsi_studio_64.dmg",
+      "source_mtime_utc": "2019-05-04T18:38:18Z",
+      "size_bytes": 228639508,
+      "sha256": "36ee17ab6cbc83bb29a39e468415c92fb999c043034a29368397344d89b74639",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2019_05__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2019_05__dsi_studio_64.zip",
+      "version": "2019_05",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2019_05/dsi_studio_64.zip",
+      "source_mtime_utc": "2019-05-08T15:14:58Z",
+      "size_bytes": 251638837,
+      "sha256": "3af936d4699de0d0b8e1d9dd90ddf85dbc4451425ed224ac9b14114d8a5d8503",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2019_05__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2019_10__dsi_studio_64.dmg",
+      "version": "2019_10",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2019_10/dsi_studio_64.dmg",
+      "source_mtime_utc": "2019-10-03T20:21:02Z",
+      "size_bytes": 83072018,
+      "sha256": "d8e87b100387469f915983dece5e2d61f0d3b46810e18e80333181298e81d69e",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2019_10__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2019_10__dsi_studio_64.zip",
+      "version": "2019_10",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2019_10/dsi_studio_64.zip",
+      "source_mtime_utc": "2019-10-07T18:55:02Z",
+      "size_bytes": 109499506,
+      "sha256": "aa20c8a94d556ca46c903f6df4ca6b9d77a152c74b46ccab02bc2d5b1412f7c0",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2019_10__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2020_09__dsi_studio_64.zip",
+      "version": "2020_09",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2020_09/dsi_studio_64.zip",
+      "source_mtime_utc": "2020-09-15T18:45:53Z",
+      "size_bytes": 74401572,
+      "sha256": "63840ff7488945d8f50ebff7aa100bcd4b6053720ac52a9a65e93c231342f6f0",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2020_09__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2021_02__dsi_studio_64.dmg",
+      "version": "2021_02",
+      "original_filename": "dsi_studio_64.dmg",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2021_02/dsi_studio_64.dmg",
+      "source_mtime_utc": "2021-02-04T04:20:20Z",
+      "size_bytes": 84926373,
+      "sha256": "7bab86156930fe6db4d649d1e419a4d4fee7026ea308e8deda796fd11712bcd2",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2021_02__dsi_studio_64.dmg"
+    },
+    {
+      "asset_name": "2021_02__dsi_studio_64.zip",
+      "version": "2021_02",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2021_02/dsi_studio_64.zip",
+      "source_mtime_utc": "2021-02-04T04:12:42Z",
+      "size_bytes": 75239541,
+      "sha256": "bf87829eb628d970824aa17d1327568610f94e6eeb0258245bdfec03d5a72624",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2021_02__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2021_05__dsi_studio_64.zip",
+      "version": "2021_05",
+      "original_filename": "dsi_studio_64.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2021_05/dsi_studio_64.zip",
+      "source_mtime_utc": "2021-05-13T21:58:35Z",
+      "size_bytes": 76673383,
+      "sha256": "18af8855d7c01fdbea1e8c9994bed3beb437a0ab6067bd9d5a274cdfb4341d54",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2021_05__dsi_studio_64.zip"
+    },
+    {
+      "asset_name": "2021_12__dsi_studio_win.zip",
+      "version": "2021_12",
+      "original_filename": "dsi_studio_win.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2021_12/dsi_studio_win.zip",
+      "source_mtime_utc": "2021-12-30T18:26:03Z",
+      "size_bytes": 113007853,
+      "sha256": "85c4c28e11e56baec7bd95bfe0650bc65de63f187674bb3fb30b3039b6b9edd4",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2021_12__dsi_studio_win.zip"
+    },
+    {
+      "asset_name": "2022_05__dsi_studio_win.zip",
+      "version": "2022_05",
+      "original_filename": "dsi_studio_win.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_05/dsi_studio_win.zip",
+      "source_mtime_utc": "2022-06-17T14:21:20Z",
+      "size_bytes": 342220380,
+      "sha256": "989300c6cf741a26d5a37a09a209220005d0af9a72f0b1e61557a0d87d878dbf",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_05__dsi_studio_win.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_macos-10.15.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_macos-10.15.zip",
+      "os_platform": "macOS",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_macos-10.15.zip",
+      "source_mtime_utc": "2022-08-02T18:33:38Z",
+      "size_bytes": 336785377,
+      "sha256": "b5c53aaa9153fa0c5119e4209eab869c118833ef25e000ab3072a2e12127ae0e",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_macos-10.15.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_ubuntu_1604.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_ubuntu_1604.zip",
+      "os_platform": "Linux (Ubuntu)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_ubuntu_1604.zip",
+      "source_mtime_utc": "2022-08-02T18:33:45Z",
+      "size_bytes": 317647981,
+      "sha256": "7b3369cc0db0569ff7895b73e2775152d16c8fd25def06192a422892a59c0510",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_ubuntu_1604.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_ubuntu_1804.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_ubuntu_1804.zip",
+      "os_platform": "Linux (Ubuntu)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_ubuntu_1804.zip",
+      "source_mtime_utc": "2022-08-02T18:33:50Z",
+      "size_bytes": 318390256,
+      "sha256": "8439bf6153d744a9ffd9140fe429b63d15d65e6b8ca149279df9c98f8a4c12c6",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_ubuntu_1804.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_ubuntu_2004.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_ubuntu_2004.zip",
+      "os_platform": "Linux (Ubuntu)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_ubuntu_2004.zip",
+      "source_mtime_utc": "2022-08-02T18:33:55Z",
+      "size_bytes": 319506087,
+      "sha256": "c0cd334c5bd2e1062c083e5fc90b229386ac7ad1dde891f912a9150ada9b426e",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_ubuntu_2004.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_win.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_win.zip",
+      "os_platform": "Windows x64",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_win.zip",
+      "source_mtime_utc": "2022-08-02T18:17:17Z",
+      "size_bytes": 307378968,
+      "sha256": "17b9e4d431b3e0c52eb3ff9c16bb5b07d97c67ddd4345136a3df0af489dec3e6",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_win.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_win_cuda_sm61.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_win_cuda_sm61.zip",
+      "os_platform": "Windows x64 (CUDA)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_win_cuda_sm61.zip",
+      "source_mtime_utc": "2022-08-02T18:34:21Z",
+      "size_bytes": 308087775,
+      "sha256": "ab9f48349024f7bf252e5bba8a50aa4000a5f972d9ad46b57037dd5164a32627",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_win_cuda_sm61.zip"
+    },
+    {
+      "asset_name": "2022_08__dsi_studio_win_cuda_sm75.zip",
+      "version": "2022_08",
+      "original_filename": "dsi_studio_win_cuda_sm75.zip",
+      "os_platform": "Windows x64 (CUDA)",
+      "packaging_mode": "byte_identical_original",
+      "source_dropbox_path": "/DSI Studio/previous_version/2022_08/dsi_studio_win_cuda_sm75.zip",
+      "source_mtime_utc": "2022-08-02T18:34:06Z",
+      "size_bytes": 308017084,
+      "sha256": "674f4c79de90c4cc1a4ac4908a0ce274a07ada2017adec0c36d5347e62c9aeb5",
+      "github_download_url": "https://github.com/frankyeh/DSI-Studio/releases/download/legacy-archive-2006-2022/2022_08__dsi_studio_win_cuda_sm75.zip"
+    }
+  ]
+}
