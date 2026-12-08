@@ -363,11 +363,11 @@ tracking_window::tracking_window(QWidget *parent,std::shared_ptr<fib_data> new_h
 
     handle->async_mapping = true; // normalization never blocks the window: the title shows its progress, and a step needing it says so and returns
     auto* mapping_timer = new QTimer(this);
-    connect(mapping_timer,&QTimer::timeout,this,[this,was_running = false]() mutable
+    connect(mapping_timer,&QTimer::timeout,this,[this,was_running = false,tick = 0]() mutable
     {
         bool running = handle->mapping_running;
-        if(running || was_running) // "<title> - normalization 2/4" while running; the plain title, or the failure, when done
-            setWindowTitle(windowTitle().section(" - normalization",0,0)+(running ? QString(" - normalization %1/4").arg(handle->prog) :
+        if(running || was_running) // "<title> - normalization 2/4 .." with moving dots while running; the plain title, or the failure, when done
+            setWindowTitle(windowTitle().section(" - normalization",0,0)+(running ? QString(" - normalization %1/4 ").arg(handle->prog)+QString((++tick)%3+1,'.') :
                            handle->s2t.empty() ? " - normalization failed: "+QString::fromStdString(handle->error_msg) : QString()));
         was_running = running;
     });
