@@ -369,11 +369,12 @@ tracking_window::tracking_window(QWidget *parent,std::shared_ptr<fib_data> new_h
     connect(mapping_timer,&QTimer::timeout,this,[this,mapping_status,was_running = false,tick = 0]() mutable
     {
         bool running = handle->mapping_running;
-        if(running) // "normalization 3/4 ..: <latest registration log line>", with moving dots
+        if(running) // "normalization 3/4 nonlinear registration ..: <latest registration log line>", with moving dots
         {
+            const char* stage[] = {"starting","preparing images","linear registration","nonlinear registration","saving mapping"};
             std::scoped_lock<std::mutex> lock(tipl::msg_mutex);
-            mapping_status->setText(QString("normalization %1/4 %2: %3").arg(handle->prog).arg(QString((++tick)%3+1,'.'))
-                                    .arg(QString::fromStdString(tipl::last_msg)));
+            mapping_status->setText(QString("normalization %1/4 %2 %3: %4").arg(handle->prog).arg(stage[handle->prog < 5 ? handle->prog : 0])
+                                    .arg(QString((++tick)%3+1,'.')).arg(QString::fromStdString(tipl::last_msg)));
         }
         else if(was_running) // nothing when done, or the failure
             mapping_status->setText(handle->s2t.empty() ? "normalization failed: "+QString::fromStdString(handle->error_msg) : QString());
