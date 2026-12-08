@@ -377,8 +377,8 @@ tracking_window::tracking_window(QWidget *parent,std::shared_ptr<fib_data> new_h
             mapping_status->setText(QString("normalization %1/4 %2 %3: %4").arg(prog).arg(stage[prog])
                                     .arg(QString((++tick)%3+1,'.')).arg(QString::fromStdString(tipl::last_msg)));
         }
-        else if(was_running) // nothing when done, or the failure
-            mapping_status->setText(handle->s2t.empty() ? "normalization failed: "+QString::fromStdString(handle->error_msg) : QString());
+        else if(was_running) // stays until the window closes
+            mapping_status->setText(handle->s2t.empty() ? "normalization failed: "+QString::fromStdString(handle->error_msg) : "spatial normalization complete");
         was_running = running;
     });
     mapping_timer->start(1000);
