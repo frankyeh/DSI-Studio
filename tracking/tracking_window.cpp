@@ -16,6 +16,7 @@
 #include <QMouseEvent>
 #include <QMessageBox>
 #include <QTimer>
+#include <QLabel>
 #include <QListWidget>
 #include <QToolTip>
 
@@ -361,14 +362,21 @@ tracking_window::tracking_window(QWidget *parent,std::shared_ptr<fib_data> new_h
     ui->setupUi(this);
     ui->thread_count->setValue(tipl::max_thread_count >> 1);
 
-    handle->async_mapping = true; // normalization never blocks the window: the title shows its progress, and a step needing it says so and returns
+    handle->async_mapping = true; // normalization never blocks the window: the status bar shows its progress, and a step needing it says so and returns
     auto* mapping_timer = new QTimer(this);
-    connect(mapping_timer,&QTimer::timeout,this,[this,was_running = false,tick = 0]() mutable
+    auto* mapping_status = new QLabel(this); // permanent: the cursor coordinates in the status bar do not overwrite it
+    ui->statusbar->addPermanentWidget(mapping_status);
+    connect(mapping_timer,&QTimer::timeout,this,[this,mapping_status,was_running = false,tick = 0]() mutable
     {
         bool running = handle->mapping_running;
-        if(running || was_running) // "<title> - normalization 2/4 .." with moving dots while running; the plain title, or the failure, when done
-            setWindowTitle(windowTitle().section(" - normalization",0,0)+(running ? QString(" - normalization %1/4 ").arg(handle->prog)+QString((++tick)%3+1,'.') :
-                           handle->s2t.empty() ? " - normalization failed: "+QString::fromStdString(handle->error_msg) : QString()));
+        if(running) // "normalization 3/4 ..: <latest registration log line>", with moving dots
+        {
+            std::scoped_lock<std::mutex> lock(tipl::msg_mutex);
+            mapping_status->setText(QString("normalization %1/4 %2: %3").arg(handle->prog).arg(QString((++tick)%3+1,'.'))
+                                    .arg(QString::fromStdString(tipl::last_msg)));
+        }
+        else if(was_running) // nothing when done, or the failure
+            mapping_status->setText(handle->s2t.empty() ? "normalization failed: "+QString::fromStdString(handle->error_msg) : QString());
         was_running = running;
     });
     mapping_timer->start(1000);

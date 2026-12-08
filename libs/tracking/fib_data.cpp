@@ -2212,7 +2212,7 @@ bool fib_data::map_to_mni(bool background)
 
     error_msg.clear();
     prog = 0;
-    if(async_mapping) // the caller tells the user and returns; the tracking window title shows the progress
+    if(async_mapping) // the caller tells the user and returns; the tracking window status bar shows the progress
     {
         mapping_abort = false;
         mapping_running = true;
