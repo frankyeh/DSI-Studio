@@ -19,7 +19,6 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVBoxLayout>
-#include <QTimer>
 #include <set>
 #include <functional>
 
@@ -737,6 +736,8 @@ void FiberDataHub::on_load_tags_clicked()
 QString showQNetworkReplyError(QNetworkReply* reply)
 {
     int http_error = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if(http_error == 404 && reply->url().path().contains("/data-restricted/"))
+        http_error = 403; // GitHub returns 404 for unauthorized private repos
     if(http_error)
         return QMap<int, QString>({
             {301, "Moved Permanently - The requested resource has been permanently moved to a new location."},
@@ -744,7 +745,8 @@ QString showQNetworkReplyError(QNetworkReply* reply)
             {304, "Not Modified - The server has fulfilled the request, but the document has not been modified."},
             {400, "Bad Request - The request was invalid."},
             {401, "Unauthorized - Valid authentication credentials are required."},
-            {404, "Permission Needed - The resource requires access permission."},
+            {403, "Permission Needed - The resource requires access permission."},
+            {404, "Not Found - The requested resource was not found."},
             {405, "Method Not Allowed - The request method is not supported for the requested resource."},
             {408, "Request Timeout - The server timed out waiting for the request."},
             {500, "Internal Server Error - The server encountered an unexpected condition."},
