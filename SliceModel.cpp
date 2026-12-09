@@ -9,7 +9,10 @@
 #include <QMessageBox>
 #include <QApplication>
 #include <QDir>
+#include <QDnsLookup>
+#include <QEventLoop>
 #include <QSettings>
+#include <QTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -35,12 +38,50 @@ bool download_file(const std::string& url,
 
     // Resolve public FDH URLs ("fdh://org/repo/tag/file", or URLs matching any source in cached sources.json)
     // into ordered candidate URLs from sources.json without hardcoding storage hosts.
+    QNetworkAccessManager manager;
     std::vector<std::string> candidates;
     {
-        auto root = QJsonDocument::fromJson(QSettings().value("hub_sources").toString().toUtf8()).object();
+        QSettings settings;
+        auto root = QJsonDocument::fromJson(settings.value("hub_sources").toString().toUtf8()).object();
+        QString qurl = QString::fromStdString(url);
+        if(root.value("sources").toArray().isEmpty() && !qurl.contains("restricted") && (qurl.startsWith("fdh://") || qurl.contains("/data-")))
+        {
+            auto wait_done = [](auto* obj,auto sig,int ms)
+            {
+                QEventLoop loop;
+                QObject::connect(obj,sig,&loop,&QEventLoop::quit);
+                QTimer::singleShot(ms,&loop,&QEventLoop::quit);
+                if(!obj->isFinished())
+                    loop.exec();
+            };
+            QDnsLookup dns(QDnsLookup::TXT,QString("source.")+DSI_STUDIO_LOGIN);
+            dns.lookup();
+            wait_done(&dns,&QDnsLookup::finished,5000);
+            if(!dns.isFinished())
+                dns.abort();
+            else if(dns.error() == QDnsLookup::NoError && !dns.textRecords().isEmpty())
+                for(const auto& src_url : QString(dns.textRecords().first().values().join("")).split(',',Qt::SkipEmptyParts))
+                {
+                    QNetworkRequest req{QUrl(src_url)};
+                    req.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+                    auto* reply = manager.get(req);
+                    wait_done(reply,&QNetworkReply::finished,15000);
+                    if(!reply->isFinished())
+                        reply->abort();
+                    else if(reply->error() == QNetworkReply::NoError)
+                    {
+                        auto data = reply->readAll();
+                        if(auto parsed = QJsonDocument::fromJson(data).object();!parsed.value("sources").toArray().isEmpty())
+                            root = parsed,settings.setValue("hub_sources",QString::fromUtf8(data));
+                    }
+                    reply->deleteLater();
+                    if(!root.value("sources").toArray().isEmpty())
+                        break;
+                }
+        }
         auto sources = root.value("sources").toArray();
         auto trim_slash = [](QString s){while(s.endsWith('/')) s.chop(1);return s;};
-        QString qurl = QString::fromStdString(url),repo,tag,file;
+        QString repo,tag,file;
         if(qurl.startsWith("fdh://"))
         {
             if(auto seg = qurl.mid(6).split('/',Qt::SkipEmptyParts);seg.size() == 4)
@@ -64,15 +105,11 @@ bool download_file(const std::string& url,
                     continue;
                 auto seg = qurl.mid(prefix.size()+1).split('/',Qt::SkipEmptyParts);
                 if(type == "github_releases" && seg.size() == 6 && seg[2] == "releases" && seg[3] == "download" && is_fdh_repo(seg[0]+"/"+seg[1]))
-                {
                     repo = seg[0]+"/"+seg[1],tag = seg[4],file = QUrl::fromPercentEncoding(seg[5].toUtf8());
-                    break;
-                }
-                if(type == "flat_http" && seg.size() == 4 && is_fdh_repo(seg[0]+"/"+seg[1]))
-                {
+                else if(type == "flat_http" && seg.size() == 4 && is_fdh_repo(seg[0]+"/"+seg[1]))
                     repo = seg[0]+"/"+seg[1],tag = seg[2],file = QUrl::fromPercentEncoding(seg[3].toUtf8());
+                if(!repo.isEmpty())
                     break;
-                }
             }
         }
         if(!repo.isEmpty())
@@ -81,20 +118,13 @@ bool download_file(const std::string& url,
             for(const auto& each : sources)
             {
                 auto obj = each.toObject();
-                QString type = obj.value("type").toString(),u;
-                if(type == "flat_http")
-                {
-                    if(auto base = trim_slash(obj.value("base").toString());!base.isEmpty())
-                        u = base+"/"+repo+"/"+tag+"/"+encoded_file;
-                }
-                else if(type == "github_releases")
-                {
-                    if(auto dl = trim_slash(obj.value("download_base").toString());!dl.isEmpty())
-                        u = dl+"/"+repo+"/releases/download/"+tag+"/"+encoded_file;
-                }
-                if(!u.isEmpty())
-                    if(auto s = u.toStdString();std::find(candidates.begin(),candidates.end(),s) == candidates.end())
-                        candidates.push_back(std::move(s));
+                QString type = obj.value("type").toString();
+                QString prefix = trim_slash(obj.value(type == "github_releases" ? "download_base" : "base").toString());
+                if(prefix.isEmpty() || (type != "flat_http" && type != "github_releases"))
+                    continue;
+                auto s = (prefix+"/"+repo+(type == "github_releases" ? "/releases/download/" : "/")+tag+"/"+encoded_file).toStdString();
+                if(std::find(candidates.begin(),candidates.end(),s) == candidates.end())
+                    candidates.push_back(std::move(s));
             }
             if(candidates.empty() && qurl.startsWith("fdh://"))
                 return error_msg = "Fiber Data Hub sources are unavailable",false;
@@ -103,7 +133,6 @@ bool download_file(const std::string& url,
             candidates.push_back(url);
     }
 
-    QNetworkAccessManager manager;
     for(size_t i = 0;i < candidates.size();++i)
     {
         const auto& cur_url = candidates[i];
