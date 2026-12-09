@@ -618,6 +618,19 @@ extern const char* version_string;
 void MainWindow::login(void)
 {
     setWindowTitle(windowTitle() + "(Offline)");
+    QDnsLookup* dns_src = new QDnsLookup(this);
+    dns_src->setType(QDnsLookup::TXT);
+    dns_src->setName(QString("source.") + DSI_STUDIO_LOGIN);
+    connect(dns_src,&QDnsLookup::finished,this,[this,dns_src]()
+    {
+        dns_src->deleteLater();
+        if(dns_src->error() != QDnsLookup::NoError)
+            return;
+        if(auto records = dns_src->textRecords();!records.isEmpty())
+            sources_urls = QString(records.first().values().join("")).split(',',Qt::SkipEmptyParts);
+    });
+    dns_src->lookup();
+
     QDnsLookup *dns = new QDnsLookup(this);
     dns->setType(QDnsLookup::TXT);
     dns->setName(DSI_STUDIO_LOGIN);
@@ -1455,10 +1468,13 @@ QSharedPointer<QNetworkReply> MainWindow::get(QUrl url)
 {
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    auto url_str = url.toString();
-    request.setRawHeader("Accept",url_str.contains("releases/assets/") ? "application/octet-stream" : "application/json");
-    if(!access_token.isEmpty() && url_str.contains("restricted"))
-        request.setRawHeader("Authorization",("token "+access_token).toUtf8());
+    if(url.scheme() == "https" && url.host() == "api.github.com")
+    {
+        const QString path = url.path();
+        request.setRawHeader("Accept",path.contains("/releases/assets/") ? "application/octet-stream" : "application/json");
+        if(!access_token.isEmpty() && path.contains("/data-restricted/"))
+            request.setRawHeader("Authorization",("token "+access_token).toUtf8());
+    }
     return QSharedPointer<QNetworkReply>(manager.get(request),[](QNetworkReply* reply)
     {
         if(reply->isRunning())
