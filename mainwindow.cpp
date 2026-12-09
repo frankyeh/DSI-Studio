@@ -618,15 +618,6 @@ extern const char* version_string;
 void MainWindow::login(void)
 {
     setWindowTitle(windowTitle() + "(Offline)");
-    auto* dns_src = new QDnsLookup(QDnsLookup::TXT,QString("source.")+DSI_STUDIO_LOGIN,this);
-    connect(dns_src,&QDnsLookup::finished,this,[this,dns_src]()
-    {
-        dns_src->deleteLater();
-        if(const auto records = dns_src->textRecords();dns_src->error() == QDnsLookup::NoError && !records.isEmpty())
-            sources_urls = QString(records.first().values().join("")).split(',',Qt::SkipEmptyParts);
-    });
-    dns_src->lookup();
-
     QDnsLookup *dns = new QDnsLookup(this);
     dns->setType(QDnsLookup::TXT);
     dns->setName(DSI_STUDIO_LOGIN);
@@ -817,6 +808,11 @@ void MainWindow::openFile(QStringList file_names)
             QMessageBox::critical(this,"ERROR","Unsupported file extension");
         }
     }
+}
+void MainWindow::openFdhUri(const QString& uri)
+{
+    if(command({"open_hub"})) // creates and raises the Fiber Data Hub
+        fiber_data_hub->open_fdh_uri(uri);
 }
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 {

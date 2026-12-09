@@ -12,12 +12,15 @@
 #include <QStyleFactory>
 #include <QStandardPaths>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QDir>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QTimer>
 #include "mapping/atlas.hpp"
 #include "mainwindow.h"
+#include "fiber_data_hub.hpp"
 #include "console.h"
 #include "ai_agent.hpp"
 #ifndef QT6_PATCH
@@ -235,6 +238,9 @@ bool load_file_name(void)
                 auto b = link.find("https");
                 auto e = link.find(')',b);
                 auto url = link.substr(b,e-b);
+                // a GitHub release asset downloads as fdh:// to fail over across the Fiber Data Hub sources
+                if(auto p = url.find("/releases/download/");tipl::begins_with(url,"https://github.com/") && p != std::string::npos)
+                    url = "fdh://"+url.substr(19,p-19)+url.substr(p+18);
                 auto nz = std::filesystem::path(url).filename().u8string();
                 if(!tipl::begins_with(tipl::to_lower(nz),species_prefix))
                     continue;
@@ -477,28 +483,37 @@ MainWindow* main_window = nullptr;
 
 int main(int ac, char *av[])
 {
+    auto send_to_running = [](const QByteArray& payload,int& exit_code)
+    {
+        QLocalSocket socket;
+        socket.connectToServer(qEnvironmentVariable("DSI_STUDIO_SOCKET","dsi-studio")); // the launching GUI's own pipe when set
+        if(!socket.waitForConnected(5000))
+            return false;
+        socket.write(payload);
+        socket.flush();
+        socket.waitForBytesWritten(5000);
+        socket.waitForReadyRead(5000);
+        auto reply = socket.readAll();
+        if(reply.isEmpty())
+            reply = "TIMEOUT";
+        std::cout << reply.constData() << std::endl;
+        socket.disconnectFromServer();
+        auto doc = QJsonDocument::fromJson(reply);
+        exit_code = doc.isObject() && doc.object()["status"] == "success" ? 0 : 1;
+        return true;
+    };
+
+    bool is_fdh_arg = (ac == 3 && std::string(av[1]) == "--open-fdh");
+    QString startup_fdh_uri = is_fdh_arg ? QString::fromUtf8(av[2]).trimmed() : QString();
+    if(int rc = 1;is_fdh_arg && send_to_running("FDH:"+startup_fdh_uri.toUtf8(),rc))
+        return rc;
+
     if(ac == 2)
     {
         if(std::string(av[1]) == "--version")
             return std::cout << dsi_studio_citation << std::endl,0;
-        QLocalSocket socket;
-        socket.connectToServer(qEnvironmentVariable("DSI_STUDIO_SOCKET","dsi-studio")); // the launching GUI's own pipe when set
-        if (socket.waitForConnected(5000))
-        {
-            socket.write(av[1]);
-            socket.flush();
-            socket.waitForBytesWritten(5000);
-            socket.waitForReadyRead(5000);
-            auto reply = socket.readAll();
-            if(reply.isEmpty())
-                reply = "TIMEOUT";
-            std::cout << reply.constData() << std::endl;
-            socket.disconnectFromServer();
-            auto doc = QJsonDocument::fromJson(reply);
-            return doc.isObject() &&
-                   doc.object()["status"] == "success" ? 0 : 1;
-
-        }
+        if(int rc = 1;send_to_running(av[1],rc))
+            return rc;
         if(QByteArray(av[1]).trimmed().startsWith('{'))
             return std::cout << "NO_INSTANCE\n" << std::endl,1;
     }
@@ -506,7 +521,7 @@ int main(int ac, char *av[])
     std::cout << dsi_studio_citation << std::endl;
 
     tipl::program_option<tipl::out> po;
-    if(ac > 2 || (ac == 2 && std::string(av[1]) == "--interact"))
+    if(!is_fdh_arg && (ac > 2 || (ac == 2 && std::string(av[1]) == "--interact")))
     {
         try
         {
@@ -543,6 +558,23 @@ int main(int ac, char *av[])
 
 
     QApplication a(ac,av);
+    struct fdh_url_filter : QObject
+    {
+        QString pending;
+        MainWindow* win = nullptr;
+        bool eventFilter(QObject* obj,QEvent* e) override
+        {
+            QString u = e->type() == QEvent::FileOpen ? static_cast<QFileOpenEvent*>(e)->url().toString().trimmed() : QString();
+            if(!u.startsWith("fdh://",Qt::CaseInsensitive))
+                return QObject::eventFilter(obj,e);
+            if(win)
+                QTimer::singleShot(0,win,[w = win,u](){w->openFdhUri(u);});
+            else
+                pending = u;
+            return true;
+        }
+    } url_filter;
+    a.installEventFilter(&url_filter);
 
     try
     {
@@ -567,8 +599,12 @@ int main(int ac, char *av[])
             w.show();
 
 
+        register_fdh_protocol(false);
+        url_filter.win = &w;
         if(ac == 2)
             w.openFile(QStringList() << av[1]);
+        if(QString fdh_uri = !startup_fdh_uri.isEmpty() ? startup_fdh_uri : url_filter.pending;!fdh_uri.isEmpty())
+            QTimer::singleShot(0,&w,[&w,fdh_uri](){w.openFdhUri(fdh_uri);});
 
         // every GUI serves agents on its own pipe, given as DSI_STUDIO_SOCKET to the agents it launches; only the GUI
         // holding the lock also serves the legacy "dsi-studio" pipe, so no two GUIs listen on that name
@@ -597,7 +633,14 @@ int main(int ac, char *av[])
                             reply["error"] = error;
                         return QJsonDocument(reply).toJson(QJsonDocument::Compact);
                     };
-                    if(request.trimmed().startsWith('{'))
+                    if(request.startsWith("FDH:"))
+                    {
+                        bool busy = tipl::progress::is_running(); // open_fdh_uri validates the link
+                        clientSocket->write(status_reply(busy ? "busy" : "success"));
+                        if(!busy)
+                            QTimer::singleShot(0,&w,[&w,uri = QString::fromUtf8(request.mid(4)).trimmed()](){w.openFdhUri(uri);});
+                    }
+                    else if(request.trimmed().startsWith('{'))
                     {
                         QByteArray reply;
                         w.ai_agent->ai_request(request,reply);

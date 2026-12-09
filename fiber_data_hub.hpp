@@ -14,15 +14,20 @@
 #include <QStringList>
 #include <QTableWidget>
 #include <QTimer>
+#include <QTreeWidget>
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 #include "TIPL/tipl.hpp"
 
 QString showQNetworkReplyError(QNetworkReply* reply);
+QStringList fdh_source_urls(void); // SliceModel.cpp: blocks on the DNS lookup
+void fdh_source_urls(QObject* parent,std::function<void(const QStringList&)> done); // SliceModel.cpp: without blocking
+bool register_fdh_protocol(bool force);
 
 // streams a reply (owned by the caller) to file_name chunk by chunk without blocking; done(ok,error) is called
 // once at the end, with an empty error for a cancel (reply->abort()), and the partial file is removed unless ok
@@ -213,20 +218,43 @@ class FiberDataHub : public QMainWindow
     {
         QString id,name,type,base;
     };
+    struct account_meta_info
+    {
+        QString label,note;
+        int order = 9999;
+    };
     std::vector<hub_source_info> hub_sources;
+    std::map<QString,account_meta_info> account_meta;
+    std::vector<QString> repo_list; // repo ids in sources.json order
+    std::map<QString,QTreeWidgetItem*> account_items,repo_items;
     QComboBox* hub_source = nullptr;
     std::vector<QString> github_tsv_link;
     int github_api_rate_limit = 60;
-    QString cur_tag;
-    bool fetch_github = false;
+    QString cur_repo,cur_tag,welcome_md,pending_fdh_uri;
+    bool fetch_github = false,fdh_uri_busy = false,filter_active = false;
+    std::set<QString> saved_expanded_repos;
     std::map<QString,QString> notes,dates;
     std::map<QString,QJsonArray> tags,assets;
     bool initialize(void);
     const hub_source_info& current_source(void) const;
     QString github_api_base(void) const;
     QString cache_key(const QString& repo) const { return repo.contains("restricted") ? repo : current_source().id+":"+repo; }
+    QString cache_repo(const QString& key) const { QString repo = key.section(':',-1); return cache_key(repo) == key ? repo : QString(); } // the repo of a current-source cache key
+    QString dataset_key(const QString& repo,const QString& tag) const { return cache_key(repo)+"\n"+tag; }
     QString cache_file(const QString& key) const;
     QString asset_url(const QJsonObject& asset,bool is_restricted) const;
+    void parse_accounts_meta(const QJsonObject& sources_root);
+    QTreeWidgetItem* ensure_account_item(const QString& account);
+    void add_repo_item(const QString& repo_id,const QString& raw_label,int order);
+    void refresh_account_headers(void);
+    void populate_repo_children(const QString& repo,bool auto_load_if_missing);
+    void reload_repo(const QString& repo);
+    void select_repo_item(const QString& repo);
+    void select_dataset_item(QTreeWidgetItem* item);
+    QTreeWidgetItem* find_dataset_item(const QString& repo,const QString& tag) const;
+    void activate_dataset_item(QTreeWidgetItem* item);
+    void clear_file_view(void);
+    void apply_tree_filter(const QString& text);
     void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,std::function<bool(const QByteArray&)> accept);
     void finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err);
     void loadTags(QUrl,QString,bool,QJsonArray,int);
@@ -242,17 +270,19 @@ public:
     std::string error_msg;
     bool command(const std::vector<std::string>& cmd);
     void list_restricted_repos(void);
+    void open_fdh_uri(const QString& raw_uri);
 
 private slots:
     void on_load_tags_clicked();
-    void on_github_tags_itemSelectionChanged();
+    void on_github_tree_currentItemChanged(QTreeWidgetItem* current,QTreeWidgetItem* previous);
+    void on_github_tree_itemExpanded(QTreeWidgetItem* item);
+    void on_dataset_filter_textChanged(const QString& text);
     void on_browseDownloadDir_clicked();
     void on_github_release_files_itemSelectionChanged();
     void on_github_select_all_clicked();
     void on_github_download_clicked();
     void on_github_select_matching_clicked();
     void on_github_release_note_currentChanged(int index);
-    void on_github_repo_currentIndexChanged(int index);
     void on_github_open_file_clicked();
 };
 

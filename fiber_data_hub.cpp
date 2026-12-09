@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDate>
 #include <QDateTime>
@@ -5,17 +6,20 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QStandardPaths>
-#include <QTextStream>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -30,6 +34,69 @@
 #include "connectometry/group_connectometry_analysis.h"
 
 extern QString access_token; // github token received at registration
+bool download_file(const std::string& url,const std::filesystem::path& local_path,std::string& error_msg,bool check_size);
+
+namespace {
+
+enum HubItemType { ItemAccount = 1, ItemRepo = 2, ItemDataset = 3, ItemPlaceholder = 4 };
+enum HubItemRole {
+    RoleItemType = Qt::UserRole + 10,
+    RoleAccountId,
+    RoleAccountLabel,
+    RoleAccountNote,
+    RoleRepoId,
+    RoleRepoNote,
+    RoleTag,
+    RoleSortOrder,
+    RoleNumeric,
+};
+
+QString parse_repo_label_note(const QString& id,const QString& label)
+{
+    QString lbl = label.trimmed();
+    if(lbl.isEmpty() || lbl == id)
+        return {};
+    static const QRegularExpression re("\\(([^()]+)\\)\\s*$");
+    auto m = re.match(lbl);
+    return m.hasMatch() ? m.captured(1).trimmed() : QString();
+}
+
+class HubTreeItem : public QTreeWidgetItem
+{
+public:
+    using QTreeWidgetItem::QTreeWidgetItem;
+    bool operator<(const QTreeWidgetItem& other) const override
+    {
+        auto* tw = treeWidget();
+        bool desc = tw && tw->header() && tw->header()->sortIndicatorOrder() == Qt::DescendingOrder;
+        int t1 = data(0,RoleItemType).toInt();
+        int t2 = other.data(0,RoleItemType).toInt();
+        if(t1 == ItemAccount || t1 == ItemRepo)
+        {
+            int o1 = data(0,RoleSortOrder).toInt(),o2 = other.data(0,RoleSortOrder).toInt();
+            return desc ? (o1 > o2) : (o1 < o2);
+        }
+        if(t1 == ItemPlaceholder || t2 == ItemPlaceholder)
+            return desc ? (t1 < t2) : (t1 > t2);
+        int col = tw ? tw->sortColumn() : 0;
+        if(col == 1 || col == 2)
+            return data(col,RoleNumeric).toLongLong() < other.data(col,RoleNumeric).toLongLong();
+        return text(col).compare(other.text(col),Qt::CaseInsensitive) < 0;
+    }
+};
+
+const QRegularExpression split_tag("_[1-9][0-9]?$"); // <name>_1 ... <name>_99 aggregate into <name>
+
+void add_loading_item(QTreeWidgetItem* parent)
+{
+    auto* item = new HubTreeItem(parent);
+    item->setText(0,"Loading...");
+    item->setForeground(0,QColor("#6e717a"));
+    item->setData(0,RoleItemType,ItemPlaceholder);
+    item->setFlags(Qt::ItemIsEnabled);
+}
+
+} // namespace
 
 FiberDataHub::FiberDataHub(MainWindow* parent):
     QMainWindow(parent),main_window(*parent),ui(new Ui::FiberDataHub)
@@ -37,6 +104,9 @@ FiberDataHub::FiberDataHub(MainWindow* parent):
     // Initialize interface
     {
         ui->setupUi(this);
+        ui->github_tree->setColumnWidth(0,155);
+        ui->github_tree->setColumnWidth(1,68);
+        ui->github_tree->setColumnWidth(2,54);
         ui->github_release_note->setCurrentIndex(0);
         ui->github_open_file->setVisible(false);
         ui->github_open_file_mode->setVisible(false);
@@ -46,17 +116,57 @@ FiberDataHub::FiberDataHub(MainWindow* parent):
         hub_source = new QComboBox(ui->github_release_note);
         hub_source->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         hub_source->setToolTip("Fiber Data Hub source");
-        ui->github_release_note->setCornerWidget(hub_source,Qt::TopRightCorner);
+        auto* corner = new QWidget(ui->github_release_note);
+        auto* corner_layout = new QHBoxLayout(corner);
+        corner_layout->setContentsMargins(0,0,0,0);
+        corner_layout->setSpacing(4);
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+        auto* reg_btn = new QPushButton("Register fdh://",corner);
+        reg_btn->setToolTip("Register this DSI Studio to open fdh:// links from your browser");
+        connect(reg_btn,&QPushButton::clicked,this,[this]()
+        {
+            if(register_fdh_protocol(true))
+                QMessageBox::information(this,"Fiber Data Hub","Registered fdh:// links to this DSI Studio.");
+            else
+                QMessageBox::warning(this,"Fiber Data Hub","Could not register fdh:// links.");
+        });
+        corner_layout->addWidget(reg_btn);
+#endif
+        corner_layout->addWidget(hub_source);
+        ui->github_release_note->setCornerWidget(corner,Qt::TopRightCorner);
         connect(hub_source,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int idx)
         {
             if(idx < 0 || !fetch_github)
                 return;
-            ui->github_release_files->setRowCount(0);
-            ui->file_count->clear();
-            for(int tab = ui->github_release_note->count()-1;tab > 0;--tab)
-                ui->github_release_note->removeTab(tab);
-            github_tsv_link.resize(1);
-            on_github_repo_currentIndexChanged(ui->github_repo->currentIndex());
+            clear_file_view();
+            QString prev_repo = cur_repo;
+            QString prev_tag = cur_tag;
+            std::set<QString> was_expanded;
+            {
+                QSignalBlocker block(ui->github_tree);
+                for(const auto& [rid,ritem] : repo_items)
+                {
+                    if(ritem->isExpanded())
+                        was_expanded.insert(rid);
+                    qDeleteAll(ritem->takeChildren());
+                    ritem->setText(1,{});
+                    ritem->setText(2,{});
+                    ritem->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+                }
+            }
+            for(const auto& r : repo_list)
+                if(QFile::exists(cache_file(cache_key(r))) || tags.count(cache_key(r)))
+                    populate_repo_children(r,false);
+            for(const auto& rid : was_expanded)
+                populate_repo_children(rid,true);
+            if(!prev_repo.isEmpty() && repo_items.count(prev_repo))
+            {
+                cur_tag = prev_tag;
+                populate_repo_children(prev_repo,true);
+                if(auto* ds_item = !prev_tag.isEmpty() ? find_dataset_item(prev_repo,prev_tag) : nullptr)
+                    select_dataset_item(ds_item);
+            }
+            apply_tree_filter(ui->dataset_filter->text());
             on_github_release_files_itemSelectionChanged();
         });
     }
@@ -98,11 +208,141 @@ void FiberDataHub::list_restricted_repos(void)
         if(reply->error() != QNetworkReply::NoError)
             tipl::warning() << "cannot list data-restricted repositories: " << reply->errorString().toStdString();
         else
+        {
+            bool added = false;
             for(const auto& each : QJsonDocument::fromJson(reply->readAll()).array())
-                if(auto repo = each.toObject().value("full_name").toString();ui->github_repo->findData(repo) < 0)
-                    ui->github_repo->addItem(repo,repo); // the name contains "restricted", so its files are fetched with the token
+                if(auto repo = each.toObject().value("full_name").toString();!repo.isEmpty() && !repo_items.count(repo))
+                {
+                    account_meta["data-restricted"] = {"Restricted","Access-controlled repositories requiring registration token",999};
+                    add_repo_item(repo,repo,int(repo_list.size())); // name contains "restricted", so files are fetched with token
+                    if(QFile::exists(cache_file(cache_key(repo))))
+                        populate_repo_children(repo,false);
+                    added = true;
+                }
+            if(added)
+            {
+                refresh_account_headers();
+                apply_tree_filter(ui->dataset_filter->text());
+            }
+        }
         reply.reset();
     });
+}
+
+void FiberDataHub::clear_file_view(void)
+{
+    ui->github_release_files->setRowCount(0);
+    ui->file_count->clear();
+    for(int tab = ui->github_release_note->count()-1;tab > 0;--tab)
+        ui->github_release_note->removeTab(tab);
+    github_tsv_link.resize(1);
+}
+
+void FiberDataHub::parse_accounts_meta(const QJsonObject& sources_root)
+{
+    // label and note from "accounts", ordered by each account's first repo
+    auto accounts = sources_root.value("accounts").toObject();
+    int order = 0;
+    std::set<QString> seen;
+    for(const auto& each : sources_root.value("repos").toArray())
+        if(auto id = each.toObject().value("id").toString().section('/',0,0).trimmed();seen.insert(id).second)
+        {
+            auto info = accounts.value(id).toObject();
+            account_meta[id] = {info.value("label").toString().trimmed(),info.value("note").toString().trimmed(),order++};
+        }
+}
+
+QTreeWidgetItem* FiberDataHub::ensure_account_item(const QString& account)
+{
+    auto& item = account_items[account]; // labeled by refresh_account_headers
+    if(!item)
+    {
+        item = new HubTreeItem(ui->github_tree);
+        item->setData(0,RoleItemType,ItemAccount);
+        item->setData(0,RoleAccountId,account);
+        QFont bold = ui->github_tree->font();
+        bold.setBold(true);
+        item->setFont(0,bold);
+        item->setFirstColumnSpanned(true);
+        item->setExpanded(true); // accounts start expanded at first level showing repos
+    }
+    return item;
+}
+
+void FiberDataHub::add_repo_item(const QString& repo_id,const QString& raw_label,int order)
+{
+    QString account = repo_id.section('/',0,0);
+    QString note = parse_repo_label_note(repo_id,raw_label);
+    repo_list.push_back(repo_id);
+    auto* item = repo_items[repo_id] = new HubTreeItem(ensure_account_item(account));
+    QFont repo_font = ui->github_tree->font();
+    repo_font.setBold(true);
+    item->setFont(0,repo_font);
+    item->setText(0,repo_id.section('/',1));
+    item->setText(3,note);
+    item->setForeground(3,QColor("#5f6368"));
+    item->setData(0,RoleItemType,ItemRepo);
+    item->setData(0,RoleAccountId,account);
+    item->setData(0,RoleRepoId,repo_id);
+    item->setData(0,RoleRepoNote,note);
+    item->setData(0,RoleSortOrder,order);
+    item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+    QString tip = note.isEmpty() ? repo_id : QString("%1 (%2)").arg(repo_id,note);
+    for(int c = 0;c < 4;++c)
+        item->setToolTip(c,tip);
+}
+
+void FiberDataHub::refresh_account_headers(void)
+{
+    for(const auto& [acct,item] : account_items)
+    {
+        const auto& meta = account_meta[acct];
+        QString lbl = meta.label.isEmpty() ? QString(acct).remove(QRegularExpression("^data-")) : meta.label;
+        item->setText(0,QString("%1 (%2) · %3 %4").arg(lbl,acct).arg(item->childCount()).arg(item->childCount() == 1 ? "repo" : "repos"));
+        item->setData(0,RoleAccountLabel,lbl);
+        item->setData(0,RoleAccountNote,meta.note);
+        item->setData(0,RoleSortOrder,meta.order);
+        QString tip = meta.note.isEmpty() ? QString("%1 (%2)").arg(lbl,acct) : QString("%1 (%2)\n%3").arg(lbl,acct,meta.note);
+        item->setToolTip(0,tip);
+    }
+}
+
+QTreeWidgetItem* FiberDataHub::find_dataset_item(const QString& repo,const QString& tag) const
+{
+    auto it = repo_items.find(repo);
+    if(it == repo_items.end())
+        return nullptr;
+    QTreeWidgetItem* ritem = it->second;
+    for(int i = 0;i < ritem->childCount();++i)
+    {
+        auto* ch = ritem->child(i);
+        if(ch->data(0,RoleItemType).toInt() == ItemDataset && ch->data(0,RoleTag).toString() == tag)
+            return ch;
+    }
+    return nullptr;
+}
+
+void FiberDataHub::select_repo_item(const QString& repo)
+{
+    auto it = repo_items.find(repo);
+    if(it == repo_items.end())
+        return;
+    {
+        QSignalBlocker block(ui->github_tree);
+        it->second->setExpanded(true);
+    }
+    ui->github_tree->setCurrentItem(it->second); // on_github_tree_currentItemChanged shows the repo and lists its datasets
+    ui->github_tree->scrollToItem(it->second);
+}
+
+void FiberDataHub::select_dataset_item(QTreeWidgetItem* item)
+{
+    {
+        QSignalBlocker block(ui->github_tree);
+        ui->github_tree->setCurrentItem(item);
+        ui->github_tree->scrollToItem(item);
+    }
+    activate_dataset_item(item);
 }
 
 const FiberDataHub::hub_source_info& FiberDataHub::current_source(void) const
@@ -165,13 +405,19 @@ void FiberDataHub::get_first(QStringList urls,std::function<void(QByteArray,QStr
 void FiberDataHub::finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err)
 {
     ui->load_tags->setEnabled(true);
-    bool is_current = key == cache_key(ui->github_repo->currentData().toString());
+    QString repo = cache_repo(key);
+    bool is_current = !repo.isEmpty() && repo == cur_repo;
     if(!err.isEmpty())
     {
         if(auto it = tags.find(key);it != tags.end() && it->second.isEmpty())
             tags.erase(it),dates.erase(key);
+        if(auto it = repo_items.find(repo);it != repo_items.end())
+        {
+            qDeleteAll(it->second->takeChildren());
+            it->second->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        }
         if(is_current)
-            ui->tag_date->setText("Unavailable");
+            pending_fdh_uri.clear(),ui->tag_date->setText("Unavailable");
         return void(QMessageBox::critical(this,"ERROR",err));
     }
     tags[key] = list;
@@ -183,14 +429,20 @@ void FiberDataHub::finish_catalog(const QString& key,const QJsonArray& list,cons
     QFile f(cache_file(key));
     if(f.open(QFile::WriteOnly))
         f.write(QJsonDocument(saved).toJson(QJsonDocument::Compact));
-    if(is_current)
-        QTimer::singleShot(0,this,[this](){on_github_repo_currentIndexChanged(ui->github_repo->currentIndex());});
+    if(!repo.isEmpty())
+        populate_repo_children(repo,false); // also shows the sync date of the current repo
+    if(!is_current)
+        return;
+    if(auto* ds = !cur_tag.isEmpty() ? find_dataset_item(repo,cur_tag) : nullptr)
+        select_dataset_item(ds);
+    if(!pending_fdh_uri.isEmpty())
+        QTimer::singleShot(0,this,[this,uri = std::exchange(pending_fdh_uri,{})](){open_fdh_uri(uri);});
 }
 
 bool FiberDataHub::initialize()
 {
     if(fetch_github)
-        return ui->github_repo->count();
+        return !repo_list.empty();
 
     auto fail = [&](const QString& msg)
     {
@@ -228,101 +480,106 @@ bool FiberDataHub::initialize()
         return cached;
     };
 
+    // adds the accounts and the repos not yet listed in sources.json to the tree
+    auto add_repos = [this](const QJsonObject& root)
+    {
+        parse_accounts_meta(root);
+        int order = int(repo_list.size());
+        for(const auto& each : root.value("repos").toArray())
+            if(auto id = each.toObject().value("id").toString().trimmed();!id.isEmpty() && !repo_items.count(id))
+                add_repo_item(id,each.toObject().value("label").toString(),order++);
+        refresh_account_headers();
+    };
+
     fetch_github = true;
-    try
+    // Load or refresh sources.json and populate top-right source selector
+    QJsonObject sources_root;
     {
-        // Load or refresh sources.json and populate top-right source selector
-        QJsonObject sources_root;
+        QString src_err;
+        auto valid_sources = [](const QByteArray& d){return !QJsonDocument::fromJson(d).object().value("sources").toArray().isEmpty();};
+        QByteArray data = settings.value("hub_sources").toString().toUtf8();
+        if(valid_sources(data)) // use the cache now; look up the sources.json URLs and refresh it in the background, adding new repos
+            fdh_source_urls(this,[this,add_repos,valid_sources](const QStringList& urls)
+            {
+                if(!urls.isEmpty())
+                    get_first(urls,[this,add_repos](QByteArray fresh,QString e)
+                    {
+                        if(!e.isEmpty())
+                            return;
+                        settings.setValue("hub_sources",QString::fromUtf8(fresh));
+                        add_repos(QJsonDocument::fromJson(fresh).object());
+                    },valid_sources);
+            });
+        else
+            data = sync_setting("hub_sources",fdh_source_urls(),valid_sources,src_err);
+        if(!data.isEmpty())
+            sources_root = QJsonDocument::fromJson(data).object();
+        else if(!src_err.isEmpty())
+            tipl::warning() << "cannot load Fiber Data Hub sources: " << src_err.toStdString();
+
+        hub_sources.clear();
+        for(const auto& each : sources_root.value("sources").toArray())
         {
-            QStringList src_urls = main_window.fiber_data_hub_sources_urls();
-            if(src_urls.isEmpty())
-                for(const auto& each : QJsonDocument::fromJson(settings.value("hub_sources").toString().toUtf8()).object().value("sources_mirrors").toArray())
-                    if(auto u = each.toString();!u.isEmpty())
-                        src_urls.push_back(u);
-
-            QString src_err;
-            auto valid_sources = [](const QByteArray& d){return !QJsonDocument::fromJson(d).object().value("sources").toArray().isEmpty();};
-            if(auto data = sync_setting("hub_sources",src_urls,valid_sources,src_err);!data.isEmpty())
-                sources_root = QJsonDocument::fromJson(data).object();
-            else if(!src_err.isEmpty())
-                tipl::warning() << "cannot load Fiber Data Hub sources: " << src_err.toStdString();
-
-            hub_sources.clear();
-            for(const auto& each : sources_root.value("sources").toArray())
-            {
-                auto obj = each.toObject();
-                QString id = obj.value("id").toString(),name = obj.value("name").toString(),
-                        type = obj.value("type").toString(),base = obj.value("base").toString();
-                while(base.endsWith('/'))
-                    base.chop(1);
-                if(id.isEmpty() || base.isEmpty())
-                    continue;
-                hub_sources.push_back({id,name.isEmpty() ? id : name,type,base});
-            }
-            if(hub_sources.empty())
-                return fail(src_err.isEmpty() ? QString("Fiber Data Hub sources are unavailable") : "Fiber Data Hub sources error: "+src_err);
-
-            QSignalBlocker block_src(hub_source);
-            hub_source->clear();
-            for(const auto& each : hub_sources)
-                hub_source->addItem(each.name);
-            hub_source->adjustSize();
-            ui->github_release_note->setCornerWidget(hub_source,Qt::TopRightCorner);
-            hub_source->show();
+            auto obj = each.toObject();
+            QString id = obj.value("id").toString(),name = obj.value("name").toString(),
+                    type = obj.value("type").toString(),base = obj.value("base").toString();
+            while(base.endsWith('/'))
+                base.chop(1);
+            if(id.isEmpty() || base.isEmpty())
+                continue;
+            hub_sources.push_back({id,name.isEmpty() ? id : name,type,base});
         }
+        if(hub_sources.empty())
+            return fail(src_err.isEmpty() ? QString("Fiber Data Hub sources are unavailable") : "Fiber Data Hub sources error: "+src_err);
 
-        // Download or update optional hub welcome note
-        QString url = main_window.fiber_data_hub_url(),content_err;
-        QString content = QString::fromUtf8(sync_setting("hub_content",url.isEmpty() ? QStringList() : QStringList{url},
-                                                         [](const QByteArray& d){return !d.isEmpty();},content_err));
-        if(content.isEmpty() && !content_err.isEmpty())
-            tipl::warning() << "cannot load Fiber Data Hub note: " << content_err.toStdString();
+        QSignalBlocker block_src(hub_source);
+        hub_source->clear();
+        for(const auto& each : hub_sources)
+            hub_source->addItem(each.name);
+        hub_source->adjustSize();
+        if(auto* c = ui->github_release_note->cornerWidget(Qt::TopRightCorner))
+            c->adjustSize(),c->show();
+        hub_source->show();
+    }
 
-        // Populate repository list from sources.json and render welcome note
+    // Download or update optional hub welcome note
+    QString url = main_window.fiber_data_hub_url(),content_err;
+    QString content = QString::fromUtf8(sync_setting("hub_content",url.isEmpty() ? QStringList() : QStringList{url},
+                                                     [](const QByteArray& d){return !d.isEmpty();},content_err));
+    if(content.isEmpty() && !content_err.isEmpty())
+        tipl::warning() << "cannot load Fiber Data Hub note: " << content_err.toStdString();
+
+    // Populate Account -> Repo tree from sources.json and render welcome note
+    {
+        QSignalBlocker block(ui->github_tree);
+        ui->github_tree->setSortingEnabled(false);
+        ui->github_tree->clear();
+        account_meta.clear();
+        account_items.clear();
+        repo_items.clear();
+        repo_list.clear();
+        add_repos(sources_root);
+        if(repo_list.empty())
+            return fail("No Fiber Data Hub repositories found");
+        ui->github_tree->sortByColumn(0,Qt::AscendingOrder);
+        ui->github_tree->setSortingEnabled(true);
+
+        // Silently hydrate locally cached repos (zero startup network calls) so search & expand are instant
+        for(const auto& r : repo_list)
+            if(QFile::exists(cache_file(cache_key(r))))
+                populate_repo_children(r,false);
+
+        cur_repo = repo_list.front();
+        if(!content.isEmpty()) // the note without its first line and inline images
         {
-            ui->github_repo->clear();
-            QSignalBlocker block(ui->github_repo);
-            for(const auto& each : sources_root.value("repos").toArray())
-            {
-                auto obj = each.toObject();
-                QString id = obj.value("id").toString(),label = obj.value("label").toString();
-                if(!id.isEmpty())
-                    ui->github_repo->addItem(label.isEmpty() ? id : label,id);
-            }
-            if(!ui->github_repo->count())
-                return fail("No Fiber Data Hub repositories found");
-
-            if(!content.isEmpty())
-            {
-                QString md,line;
-                md.reserve(content.size());
-                QTextStream in(&content);
-                for(bool first = true;in.readLineInto(&line);first = false)
-                {
-                    if(first)
-                        continue;
-                    int p = 0;
-                    while(p < line.size() && line[p].isSpace())
-                        ++p;
-                    if(!line.mid(p).startsWith("<img src"))
-                        md += line+"\n";
-                }
-                ui->github_note->setMarkdown(md);
-            }
-            on_github_repo_currentIndexChanged(0);
+            QStringList lines = content.split('\n').mid(1);
+            lines.removeIf([](const QString& line){return line.trimmed().startsWith("<img src");});
+            ui->github_note->setMarkdown(welcome_md = lines.join('\n'));
         }
+    }
 
-        list_restricted_repos();
-        return true;
-    }
-    catch(const std::exception& e)
-    {
-        return fail("Fiber Data Hub initialization failed: "+QString::fromUtf8(e.what()));
-    }
-    catch(...)
-    {
-        return fail("Fiber Data Hub initialization failed");
-    }
+    list_restricted_repos();
+    return true;
 }
 bool FiberDataHub::command(const std::vector<std::string>& cmd)
 {
@@ -345,19 +602,28 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
     if(!initialize())
         return false;
 
-    auto* repos = ui->github_repo;
-    auto* tags = ui->github_tags;
     auto* files = ui->github_release_files;
+
+    auto repo_dataset_items = [&](const QString& repo)
+    {
+        std::vector<QTreeWidgetItem*> out;
+        auto it = repo_items.find(repo);
+        if(it == repo_items.end())
+            return out;
+        for(int i = 0;i < it->second->childCount();++i)
+            if(auto* ch = it->second->child(i);ch->data(0,RoleItemType).toInt() == ItemDataset)
+                out.push_back(ch);
+        return out;
+    };
 
     auto select_repo = [&]()
     {
         if(cmd.size() < 2)
             return fail(usage);
-        int row = repos->findData(arg(1));
-        if(row < 0)
+        QString rid = arg(1);
+        if(!repo_items.count(rid))
             return fail("repository not found");
-        repos->setCurrentIndex(row);
-        on_github_repo_currentIndexChanged(row);
+        select_repo_item(rid);
         return true;
     };
 
@@ -365,14 +631,11 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
     {
         if(cmd.size() < 3)
             return fail(usage);
-        for(int row = 0;row < tags->rowCount();++row)
-            if(tags->item(row,0)->text() == arg(2))
-            {
-                tags->setCurrentCell(row,0);
-                on_github_tags_itemSelectionChanged();
-                return true;
-            }
-        return fail("tag not found or still loading");
+        auto* item = find_dataset_item(cur_repo,arg(2));
+        if(!item)
+            return fail("tag not found or still loading");
+        select_dataset_item(item);
+        return true;
     };
 
     auto select_file = [&]()
@@ -419,19 +682,19 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
     // fun returns false to stop iterating early (not an error)
     auto for_each_tag = [&](const QString& tag_pattern,auto&& fun)->bool
     {
-        if(!tags->rowCount())
+        auto ds_items = repo_dataset_items(cur_repo);
+        if(ds_items.empty())
             return fail("repository data is loading; retry");
         bool ok = true;
         auto tag_re = make_re(tag_pattern,"tag",ok);
         if(!ok)
             return false;
-        for(int trow = 0;trow < tags->rowCount();++trow)
+        for(auto* item : ds_items)
         {
-            QString tag_name = tags->item(trow,0)->text();
+            QString tag_name = item->data(0,RoleTag).toString();
             if(!tag_re.match(tag_name).hasMatch())
                 continue;
-            tags->setCurrentCell(trow,0);
-            on_github_tags_itemSelectionChanged();
+            select_dataset_item(item);
             if(!fun(tag_name))
                 break;
         }
@@ -440,8 +703,8 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
 
     if(cmd[0] == "hub_repo")
     {
-        for(int row = 0;row < repos->count();++row)
-            tipl::out() << row << "\t" << repos->itemData(row).toString().toStdString();
+        for(size_t row = 0;row < repo_list.size();++row)
+            tipl::out() << row << "\t" << repo_list[row].toStdString();
         return true;
     }
 
@@ -449,10 +712,11 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
     {
         if(!select_repo())
             return false;
-        if(!tags->rowCount())
+        auto ds_items = repo_dataset_items(cur_repo);
+        if(ds_items.empty())
             return fail("repository data is loading; retry");
-        for(int row = 0;row < tags->rowCount();++row)
-            tipl::out() << row << "\t" << tags->item(row,0)->text().toStdString();
+        for(size_t row = 0;row < ds_items.size();++row)
+            tipl::out() << row << "\t" << ds_items[row]->data(0,RoleTag).toString().toStdString();
         return true;
     }
 
@@ -515,8 +779,8 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
             return false;
         if(cmd.size() < 4) // no file given: show the release note explaining what this tag's dataset is
         {
-            tipl::out() << (notes[cur_tag].isEmpty() ?
-                QString("(no release note for this tag)") : notes[cur_tag]).toStdString();
+            const QString& n = notes[dataset_key(cur_repo,cur_tag)];
+            tipl::out() << (n.isEmpty() ? QString("(no release note for this tag)") : n).toStdString();
             return true;
         }
         if(!select_file())
@@ -587,13 +851,13 @@ bool FiberDataHub::command(const std::vector<std::string>& cmd)
 
     return fail(usage);
 }
-void FiberDataHub::on_github_repo_currentIndexChanged(int index)
+void FiberDataHub::populate_repo_children(const QString& repo,bool auto_load_if_missing)
 {
-    if(ui->github_repo->currentIndex() < 0 || !fetch_github)
+    auto it = repo_items.find(repo);
+    if(it == repo_items.end() || !fetch_github)
         return;
-    on_github_release_files_itemSelectionChanged(); // the download button follows the repo
+    QTreeWidgetItem* ritem = it->second;
     const auto& src = current_source();
-    QString repo = ui->github_repo->currentData().toString();
     QString key = cache_key(repo);
     bool is_restricted = repo.contains("restricted");
     if(tags.find(key) == tags.end())
@@ -602,89 +866,109 @@ void FiberDataHub::on_github_repo_currentIndexChanged(int index)
         auto root = f.open(QFile::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
         if(!root.contains("tags"))
         {
-            tags[key] = QJsonArray();
-            dates[key] = QString();
-            on_load_tags_clicked();
+            if(auto_load_if_missing)
+                reload_repo(repo);
             return;
         }
         dates[key] = root["date"].toString();
         tags[key] = root["tags"].toArray();
     }
 
-    notes.clear();
-    assets.clear();
-    ui->github_tags->setSortingEnabled(false);
-    ui->github_tags->setRowCount(0);
-
-    static const QRegularExpression split_tag("_[1-9][0-9]?$"); // <name>_1 ... <name>_99 aggregate into <name>
     std::map<QString,std::pair<QString,std::set<std::string> > > agg;
     for(const auto& release : tags[key])
     {
         auto object = release.toObject();
         auto tag = object.value("tag_name").toString().remove(split_tag);
-        if(auto body = object.value("body").toString();!body.isEmpty() || notes[tag].isEmpty())
-            notes[tag] = body;
-        auto& agg_at_tag = agg[tag];
-        if(auto title = object.value("name").toString();!title.isEmpty() || agg_at_tag.first.isEmpty())
-            agg_at_tag.first = title;
-        auto& names = agg_at_tag.second;
+        QString dkey = dataset_key(repo,tag);
+        auto [it_agg,inserted] = agg.emplace(tag,std::pair<QString,std::set<std::string> >{});
+        if(inserted)
+        {
+            notes[dkey].clear();
+            assets[dkey] = QJsonArray();
+        }
+        if(auto body = object.value("body").toString();!body.isEmpty() || notes[dkey].isEmpty())
+            notes[dkey] = body;
+        if(auto title = object.value("name").toString();!title.isEmpty() || it_agg->second.first.isEmpty())
+            it_agg->second.first = title;
+        auto& names = it_agg->second.second;
         for(const auto& each : object.value("assets").toArray())
         {
             auto asset = each.toObject();
             if(asset_url(asset,is_restricted).isEmpty())
                 continue;
-            assets[tag].append(each);
+            assets[dkey].append(each);
             auto fn = asset.value("name").toString().toStdString();
             if(fn.empty() || fn.back() != 'z' || tipl::ends_with(fn,{".db.fz",".dz"}))
                 continue;
             names.insert(fn.substr(0,std::min(fn.find('_'),fn.find('.'))));
         }
     }
-    ui->tag_date->setText(dates[key].isEmpty() ? "Loading..." : "Last sync:"+dates[key]);
 
+    QSignalBlocker block(ui->github_tree);
+    bool was_sorting = ui->github_tree->isSortingEnabled();
+    ui->github_tree->setSortingEnabled(false);
+    qDeleteAll(ritem->takeChildren());
+
+    size_t total_files = 0,dataset_cnt = 0;
     for(const auto& each : agg)
     {
-        if(!is_restricted && src.type == "flat_http" && assets[each.first].isEmpty())
+        QString dkey = dataset_key(repo,each.first);
+        if(!is_restricted && src.type == "flat_http" && assets[dkey].isEmpty())
             continue;
-        int row = ui->github_tags->rowCount();
-        ui->github_tags->insertRow(row);
-        ui->github_tags->setItem(row,0,new QTableWidgetItem(each.first));
-        ui->github_tags->setItem(row,1,new QTableWidgetItem(QString::number(each.second.second.size())));
-        ui->github_tags->setItem(row,2,new QTableWidgetItem(QString::number(assets[each.first].size())));
-        ui->github_tags->setItem(row,3,new QTableWidgetItem(each.second.first));
+        size_t subj_n = each.second.second.size();
+        size_t file_n = size_t(assets[dkey].size());
+        total_files += file_n;
+        ++dataset_cnt;
+
+        auto* child = new HubTreeItem(ritem);
+        child->setText(0,each.first);
+        child->setText(1,QString::number(subj_n));
+        child->setText(2,QString::number(file_n));
+        child->setText(3,each.second.first);
+        child->setData(0,RoleItemType,ItemDataset);
+        child->setData(0,RoleAccountId,ritem->data(0,RoleAccountId));
+        child->setData(0,RoleRepoId,repo);
+        child->setData(0,RoleTag,each.first);
+        child->setData(1,RoleNumeric,qint64(subj_n));
+        child->setData(2,RoleNumeric,qint64(file_n));
+        QString dtip = each.second.first.isEmpty() ? (repo+"/"+each.first) : QString("%1/%2\n%3").arg(repo,each.first,each.second.first);
+        for(int c = 0;c < 4;++c)
+            child->setToolTip(c,dtip);
     }
 
-    ui->github_tags->sortByColumn(0,Qt::AscendingOrder);
-    ui->github_tags->setSortingEnabled(true);
-    ui->github_tags->resizeRowsToContents();
-    ui->github_tags->resizeColumnToContents(0);
-    ui->github_tags->resizeColumnToContents(1);
-    ui->github_tags->resizeColumnToContents(2);
-
-    if(!cur_tag.isEmpty())
+    if(dataset_cnt == 0 && dates[key].isEmpty())
+        add_loading_item(ritem);
+    else
     {
-        for(int row = 0;row < ui->github_tags->rowCount();++row)
-            if(ui->github_tags->item(row,0)->text() == cur_tag)
-                return ui->github_tags->setCurrentCell(row,0);
-        if(!dates[key].isEmpty())
-            cur_tag.clear();
+        ritem->setText(1,dataset_cnt ? QString("%1 sets").arg(dataset_cnt) : QString("0 sets"));
+        ritem->setText(2,total_files ? QString::number(total_files) : QString());
+        ritem->setForeground(1,QColor("#5f6368"));
+        ritem->setForeground(2,QColor("#5f6368"));
+        ritem->setChildIndicatorPolicy(dataset_cnt ? QTreeWidgetItem::ShowIndicator : QTreeWidgetItem::DontShowIndicatorWhenChildless);
     }
+
+    ui->github_tree->setSortingEnabled(was_sorting);
+    if(repo == cur_repo)
+        ui->tag_date->setText(dates[key].isEmpty() ? "Loading..." : "Last sync:"+dates[key]);
+    apply_tree_filter(ui->dataset_filter->text());
 }
 
-
-void FiberDataHub::on_load_tags_clicked()
+void FiberDataHub::reload_repo(const QString& repo)
 {
-    if(ui->github_repo->currentIndex() < 0 || !fetch_github)
+    if(repo.isEmpty() || !repo_items.count(repo) || !fetch_github)
         return;
     const auto& src = current_source();
-    QString repo = ui->github_repo->currentData().toString();
     QString key = cache_key(repo);
     bool is_restricted = repo.contains("restricted");
-    notes.clear();
-    assets.clear();
-    ui->github_tags->setRowCount(0);
-    ui->github_tags->setSortingEnabled(false);
-    ui->tag_date->setText("Loading...");
+    tags[key] = QJsonArray();
+    dates[key] = QString();
+    {
+        QSignalBlocker block(ui->github_tree);
+        qDeleteAll(repo_items[repo]->takeChildren());
+        add_loading_item(repo_items[repo]);
+    }
+    if(repo == cur_repo)
+        ui->tag_date->setText("Loading...");
     ui->load_tags->setEnabled(false);
     if(is_restricted || src.type == "github_releases")
     {
@@ -704,6 +988,14 @@ void FiberDataHub::on_load_tags_clicked()
         },[](const QByteArray& d){return QJsonDocument::fromJson(d).object().value("tags").isArray();});
     }
     finish_catalog(key,{},{},"Unsupported Fiber Data Hub source: "+src.type);
+}
+
+void FiberDataHub::on_load_tags_clicked()
+{
+    if(!repo_items.count(cur_repo))
+        return;
+    reload_repo(cur_repo); // before expanding, which would otherwise load the repo a second time
+    repo_items[cur_repo]->setExpanded(true);
 }
 
 QString showQNetworkReplyError(QNetworkReply* reply)
@@ -748,8 +1040,8 @@ void FiberDataHub::loadTags(QUrl url,QString key,bool is_restricted,QJsonArray a
     }
 
     tags[key] = array;
-    if(!array.isEmpty() && key == cache_key(ui->github_repo->currentData().toString()))
-        QTimer::singleShot(0,this,[this](){on_github_repo_currentIndexChanged(0);});
+    if(QString repo = cache_repo(key);!array.isEmpty() && !repo.isEmpty())
+        QTimer::singleShot(0,this,[this,repo](){populate_repo_children(repo,false);});
 
     tipl::out() << "loading " << url.toString().toStdString();
     auto reply = main_window.get(url);
@@ -803,18 +1095,13 @@ void FiberDataHub::loadTags(QUrl url,QString key,bool is_restricted,QJsonArray a
 
 void FiberDataHub::loadFiles()
 {
-    bool is_restricted = ui->github_repo->currentData().toString().contains("restricted");
+    bool is_restricted = cur_repo.contains("restricted");
     ui->github_release_files->setSortingEnabled(false);
     ui->github_release_files->setUpdatesEnabled(false);
-    ui->github_release_files->setRowCount(0);
-
-
-    for(int tab = ui->github_release_note->count()-1;tab > 0;--tab)
-        ui->github_release_note->removeTab(tab);
-    github_tsv_link.resize(1);
+    clear_file_view();
 
     QStringList units = {" b", " kb", " mb", " gb"};
-    foreach (const QJsonValue& asset,assets[cur_tag])
+    foreach (const QJsonValue& asset,assets[dataset_key(cur_repo,cur_tag)])
     {
         QJsonObject assetObject = asset.toObject();
         QString link = asset_url(assetObject,is_restricted);
@@ -910,21 +1197,169 @@ void FiberDataHub::on_github_release_note_currentChanged(int index)
 }
 
 
-void FiberDataHub::on_github_tags_itemSelectionChanged()
+void FiberDataHub::activate_dataset_item(QTreeWidgetItem* item)
 {
-    if(ui->github_tags->currentRow() >= 0 && ui->github_tags->rowCount())
+    if(!item || item->data(0,RoleItemType).toInt() != ItemDataset)
+        return;
+    cur_repo = item->data(0,RoleRepoId).toString();
+    cur_tag = item->data(0,RoleTag).toString();
+    QString key = cache_key(cur_repo);
+    ui->tag_date->setText(dates[key].isEmpty() ? "Loading..." : "Last sync:"+dates[key]);
+    QString title = item->text(3);
+    ui->github_repo_title->setText(title.isEmpty() ? (cur_repo + "/" + cur_tag) : title);
+    auto content = notes[dataset_key(cur_repo,cur_tag)].split('\n');
+    if(!content.empty() && !title.isEmpty() && content[0].contains(title))
+        content.remove(0);
+    ui->github_note->setMarkdown(content.join('\n'));
+    ui->github_release_note->setCurrentIndex(0);
+    loadFiles();
+    on_github_release_files_itemSelectionChanged();
+}
+
+void FiberDataHub::on_github_tree_itemExpanded(QTreeWidgetItem* item)
+{
+    if(!item || !fetch_github)
+        return;
+    if(item->data(0,RoleItemType).toInt() == ItemRepo)
+        populate_repo_children(item->data(0,RoleRepoId).toString(),true);
+}
+
+void FiberDataHub::on_github_tree_currentItemChanged(QTreeWidgetItem* current,QTreeWidgetItem* /*previous*/)
+{
+    if(!current || !fetch_github)
+        return;
+    int type = current->data(0,RoleItemType).toInt();
+    if(type == ItemDataset)
+        return activate_dataset_item(current);
+
+    cur_tag.clear();
+    clear_file_view();
+    if(type == ItemRepo)
     {
-        cur_tag = ui->github_tags->item(ui->github_tags->currentRow(), 0)->text();
-        QString title = ui->github_tags->item(ui->github_tags->currentRow(), 3)->text();
-        ui->github_repo_title->setText(title);
-        auto content = notes[cur_tag].split('\n');
-        if(!content.empty() && content[0].contains(title))
-            content.remove(0);
-        ui->github_note->setMarkdown(content.join('\n'));
+        cur_repo = current->data(0,RoleRepoId).toString();
+        QString acct = current->data(0,RoleAccountId).toString();
+        QString rnote = current->data(0,RoleRepoNote).toString();
+        QString anote = account_meta[acct].note;
+        ui->github_repo_title->setText(rnote.isEmpty() ? cur_repo : QString("%1 (%2)").arg(cur_repo,rnote));
+        QStringList md;
+        if(!anote.isEmpty())
+            md << anote;
+        if(!rnote.isEmpty())
+            md << ("Scope: " + rnote);
+        md << "\nExpand this repository in the left tree to browse datasets, or click **Sync** to refresh.";
+        ui->github_note->setMarkdown(md.join("\n\n"));
         ui->github_release_note->setCurrentIndex(0);
-        loadFiles();
+        populate_repo_children(cur_repo,true); // also shows its sync date
+        on_github_release_files_itemSelectionChanged();
+        return;
     }
-    ui->github_tags->setColumnWidth(3,50);
+    if(type == ItemAccount)
+    {
+        QString acct = current->data(0,RoleAccountId).toString();
+        QString lbl = current->data(0,RoleAccountLabel).toString();
+        QString note = current->data(0,RoleAccountNote).toString();
+        ui->github_repo_title->setText(lbl.compare(acct,Qt::CaseInsensitive) == 0 ? acct : QString("%1 (%2)").arg(lbl,acct));
+        QStringList md;
+        if(!note.isEmpty())
+            md << note;
+        QStringList repos_md;
+        for(int i = 0;i < current->childCount();++i)
+        {
+            auto* ch = current->child(i);
+            QString rid = ch->data(0,RoleRepoId).toString();
+            QString rn = ch->data(0,RoleRepoNote).toString();
+            repos_md << (rn.isEmpty() ? ("- `" + rid + "`") : QString("- `%1` — %2").arg(rid,rn));
+        }
+        if(!repos_md.isEmpty())
+            md << ("### Repositories\n" + repos_md.join("\n"));
+        ui->github_note->setMarkdown(md.isEmpty() ? welcome_md : md.join("\n\n"));
+        ui->github_release_note->setCurrentIndex(0);
+        ui->tag_date->clear();
+        on_github_release_files_itemSelectionChanged();
+    }
+}
+
+void FiberDataHub::on_dataset_filter_textChanged(const QString& text)
+{
+    apply_tree_filter(text);
+}
+
+void FiberDataHub::apply_tree_filter(const QString& text)
+{
+    QString q = text.trimmed();
+    if(q.isEmpty() && !filter_active)
+        return;
+    QSignalBlocker block(ui->github_tree);
+    if(q.isEmpty())
+    {
+        for(const auto& [acct,aitem] : account_items)
+        {
+            aitem->setHidden(false);
+            aitem->setExpanded(true);
+            for(int i = 0;i < aitem->childCount();++i)
+            {
+                auto* ritem = aitem->child(i);
+                ritem->setHidden(false);
+                if(filter_active)
+                    ritem->setExpanded(saved_expanded_repos.count(ritem->data(0,RoleRepoId).toString()) > 0);
+                for(int j = 0;j < ritem->childCount();++j)
+                    ritem->child(j)->setHidden(false);
+            }
+        }
+        filter_active = false;
+        saved_expanded_repos.clear();
+        return;
+    }
+
+    if(!filter_active)
+    {
+        saved_expanded_repos.clear();
+        for(const auto& [rid,ritem] : repo_items)
+            if(ritem->isExpanded())
+                saved_expanded_repos.insert(rid);
+        filter_active = true;
+    }
+
+    for(const auto& [acct,aitem] : account_items)
+    {
+        bool acct_hit = acct.contains(q,Qt::CaseInsensitive)
+            || aitem->data(0,RoleAccountLabel).toString().contains(q,Qt::CaseInsensitive)
+            || aitem->data(0,RoleAccountNote).toString().contains(q,Qt::CaseInsensitive);
+        bool any_repo = false;
+        for(int i = 0;i < aitem->childCount();++i)
+        {
+            auto* ritem = aitem->child(i);
+            bool repo_hit = acct_hit
+                || ritem->data(0,RoleRepoId).toString().contains(q,Qt::CaseInsensitive)
+                || ritem->data(0,RoleRepoNote).toString().contains(q,Qt::CaseInsensitive);
+            bool any_ds = false;
+            for(int j = 0;j < ritem->childCount();++j)
+            {
+                auto* ditem = ritem->child(j);
+                if(ditem->data(0,RoleItemType).toInt() != ItemDataset)
+                {
+                    ditem->setHidden(!repo_hit);
+                    continue;
+                }
+                bool ds_hit = repo_hit
+                    || ditem->text(0).contains(q,Qt::CaseInsensitive)
+                    || ditem->text(3).contains(q,Qt::CaseInsensitive);
+                ditem->setHidden(!ds_hit);
+                if(ds_hit)
+                    any_ds = true;
+            }
+            bool show_repo = repo_hit || any_ds;
+            ritem->setHidden(!show_repo);
+            if(any_ds && !repo_hit)
+                ritem->setExpanded(true);
+            if(show_repo)
+                any_repo = true;
+        }
+        bool show_acct = acct_hit || any_repo;
+        aitem->setHidden(!show_acct);
+        if(show_acct)
+            aitem->setExpanded(true);
+    }
 }
 
 void FiberDataHub::on_browseDownloadDir_clicked()
@@ -941,7 +1376,7 @@ void FiberDataHub::on_browseDownloadDir_clicked()
 void FiberDataHub::on_github_release_files_itemSelectionChanged()
 {
     int selectedRows = ui->github_release_files->selectionModel()->selectedRows().size();
-    bool downloading = downloads.busy(ui->github_repo->currentData().toString());
+    bool downloading = downloads.busy(cur_repo);
     ui->github_release_files->setColumnWidth(3,50);
     ui->github_download->setEnabled(downloading || selectedRows > 0);
     if(selectedRows == 1 && ui->github_release_files->currentRow() >= 0)
@@ -979,7 +1414,7 @@ void FiberDataHub::on_github_select_all_clicked()
 
 void FiberDataHub::on_github_download_clicked()
 {
-    QString repo = ui->github_repo->currentData().toString();
+    QString repo = cur_repo;
     if(downloads.busy(repo))
         return downloads.cancel(repo);
     downloads.clear_finished();
@@ -988,7 +1423,7 @@ void FiberDataHub::on_github_download_clicked()
 
 void FiberDataHub::download_selected(void)
 {
-    QString repo = ui->github_repo->currentData().toString();
+    QString repo = cur_repo;
     for(const auto& index : ui->github_release_files->selectionModel()->selectedRows())
         downloads.add(repo,ui->github_release_files->item(index.row(),4)->text(),
                       ui->download_dir->text() + "/" + ui->github_release_files->item(index.row(),0)->text(),ui->download_overwrite->isChecked());
@@ -1117,4 +1552,131 @@ void FiberDataHub::on_github_open_file_clicked()
         QTimer::singleShot(0, this, [git_open](){git_open();});
     else if(!error.isEmpty())
         QMessageBox::critical(this, "ERROR", error);
+}
+
+bool register_fdh_protocol(bool force)
+{
+#ifdef Q_OS_WIN
+    QSettings reg("HKEY_CURRENT_USER\\Software\\Classes\\fdh",QSettings::NativeFormat);
+    QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    if(!force)
+    {
+        QString cur = reg.value("shell/open/command/Default").toString().trimmed();
+        QString cur_exe = cur.startsWith('"') ? cur.section('"',1,1) : cur.section(' ',0,0);
+        if(!cur_exe.isEmpty() && QFileInfo::exists(cur_exe))
+            return true; // preserve an existing valid installation unless explicitly re-registered
+    }
+    reg.setValue("Default","URL:Fiber Data Hub Protocol");
+    reg.setValue("URL Protocol","");
+    reg.setValue("shell/open/command/Default","\""+exe+"\" --open-fdh \"%1\"");
+    reg.sync();
+    return reg.status() == QSettings::NoError;
+#elif defined(Q_OS_LINUX)
+    if(!force)
+        return true;
+    QString app_dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)+"/applications";
+    if(!QDir().mkpath(app_dir))
+        return false;
+    QFile desktop(app_dir+"/dsi-studio-fdh.desktop");
+    if(!desktop.open(QFile::WriteOnly|QFile::Truncate))
+        return false;
+    desktop.write("[Desktop Entry]\nType=Application\nName=DSI Studio\nExec=\""+QCoreApplication::applicationFilePath().toUtf8()+
+                  "\" --open-fdh %u\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/fdh;\n");
+    desktop.close();
+    return QProcess::execute("xdg-mime",{"default","dsi-studio-fdh.desktop","x-scheme-handler/fdh"}) == 0;
+#else
+    (void)force;
+    return true;
+#endif
+}
+
+void FiberDataHub::open_fdh_uri(const QString& raw_uri)
+{
+    if(fdh_uri_busy)
+        return;
+    if(!initialize())
+        return void(QMessageBox::warning(this,"Fiber Data Hub",QString::fromStdString(error_msg)));
+
+    auto fail = [this](const QString& msg){QMessageBox::warning(this,"Fiber Data Hub",msg);};
+
+    // fdh://<org>/<repo>[/<physical_tag>[/<file>]], matched exactly against the public catalog
+    QString raw = raw_uri.trimmed();
+    QStringList seg = raw.mid(6).split('/',Qt::SkipEmptyParts);
+    if(!raw.startsWith("fdh://",Qt::CaseInsensitive) || seg.size() < 2 || seg.size() > 4)
+        return fail("Unsupported fdh:// link format.");
+    for(auto& each : seg)
+        each = QUrl::fromPercentEncoding(each.toUtf8());
+
+    QString repo = seg[0].toLower()+"/"+seg[1];
+    if(repo.contains("restricted") || !repo_items.count(repo))
+        return fail("Repository is not in the public Fiber Data Hub catalog: "+repo);
+
+    select_repo_item(repo);
+    if(dates[cache_key(repo)].isEmpty()) // the catalog is loading: finish_catalog() reopens the link
+        return void(pending_fdh_uri = raw);
+    if(seg.size() == 2)
+        return;
+    auto* ds = find_dataset_item(repo,QString(seg[2]).remove(split_tag));
+    if(!ds)
+        return fail("Dataset tag not found in "+repo+": "+seg[2]);
+    if(seg.size() == 3)
+        return select_dataset_item(ds);
+
+    // a table or data file, matched against the catalog for its link, size, and sha256
+    const QString& file = seg[3];
+    bool is_tsv = file.endsWith(".tsv",Qt::CaseInsensitive);
+    if(!is_tsv && !tipl::ends_with(file.toLower().toStdString(),{".fz",".fib.gz",".sz",".src.gz",".nii.gz",".nii",".dz"}))
+        return fail("Unsupported or disallowed file type for fdh:// link: "+file);
+
+    QString link,expected_sha256;
+    qint64 expected_size = 0;
+    for(const auto& release : tags[cache_key(repo)])
+        if(auto rel = release.toObject();rel.value("tag_name").toString() == seg[2])
+            for(const auto& each : rel.value("assets").toArray())
+                if(auto asset = each.toObject();asset.value("name").toString() == file)
+                {
+                    link = asset_url(asset,false);
+                    expected_size = asset.value("size").toInteger();
+                    expected_sha256 = asset.value("sha256").toString().toLower();
+                }
+    if(link.isEmpty())
+        return fail("File not found in the catalog or not on the current source ("+current_source().name+"): "+repo+"/"+seg[2]+"/"+file);
+
+    select_dataset_item(ds); // lists the files and adds a tab per .tsv
+    if(is_tsv)
+    {
+        for(size_t t = 1;t < github_tsv_link.size();++t)
+            if(github_tsv_link[t] == link)
+                return ui->github_release_note->setCurrentIndex(int(t));
+        return fail("Table tab not available for "+file);
+    }
+
+    // cached by repo and tag under the temp folder: a cached file is checked by size, a download also by sha256
+    QString local_path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)+"/fdh_uri_cache/"+repo+"/"+seg[2]+"/"+file;
+    auto verified = [&](bool hash)
+    {
+        QFileInfo fi(local_path);
+        if(!fi.exists() || (expected_size > 0 && fi.size() != expected_size))
+            return false;
+        if(!hash || expected_sha256.size() != 64)
+            return true;
+        QFile f(local_path);
+        QCryptographicHash h(QCryptographicHash::Sha256);
+        return f.open(QFile::ReadOnly) && h.addData(&f) && QString::fromLatin1(h.result().toHex()) == expected_sha256;
+    };
+
+    if(!verified(false)) // a browser fdh:// link downloads and opens without asking
+    {
+        std::string err;
+        QFile::remove(local_path);
+        fdh_uri_busy = true; // download_file processes events: a link arriving meanwhile is dropped
+        bool ok = download_file(("fdh://"+repo+"/"+seg[2]+"/"+file).toStdString(),std::filesystem::path(local_path.toStdWString()),err); // fails over across the sources
+        fdh_uri_busy = false;
+        if(!ok)
+            return void(QMessageBox::critical(this,"ERROR",QString::fromStdString(err)));
+        if(!verified(true))
+            return QFile::remove(local_path),fail("Downloaded file failed size or checksum verification.");
+    }
+
+    QTimer::singleShot(0,&main_window,[&w = main_window,local_path](){w.openFile({local_path});});
 }

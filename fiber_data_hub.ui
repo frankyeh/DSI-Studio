@@ -50,7 +50,8 @@ QMainWindow#FiberDataHub QComboBox::drop-down {
     background-color: transparent;
     border: 0px;
 }
-QMainWindow#FiberDataHub QTableWidget {
+QMainWindow#FiberDataHub QTableWidget,
+QMainWindow#FiberDataHub QTreeWidget {
     background-color: #ffffff;
     alternate-background-color: #fafafa;
     border: 1px solid #d9d9dc;
@@ -58,6 +59,16 @@ QMainWindow#FiberDataHub QTableWidget {
     gridline-color: #ececef;
     selection-background-color: #e5e5e7;
     selection-color: #202124;
+}
+QMainWindow#FiberDataHub QTreeWidget::item {
+    padding: 2px 3px;
+}
+QMainWindow#FiberDataHub QTreeWidget::item:hover {
+    background-color: #f4f4f6;
+}
+QMainWindow#FiberDataHub QTreeWidget::item:selected {
+    background-color: #e5e5e7;
+    color: #202124;
 }
 QMainWindow#FiberDataHub QHeaderView::section {
     color: #202124;
@@ -172,7 +183,7 @@ QMainWindow#FiberDataHub QScrollBar::sub-page {
            </property>
            <property name="minimumSize">
             <size>
-             <width>280</width>
+             <width>340</width>
              <height>0</height>
             </size>
            </property>
@@ -180,33 +191,24 @@ QMainWindow#FiberDataHub QScrollBar::sub-page {
             <item>
              <layout class="QHBoxLayout" name="horizontalLayout_3">
               <property name="spacing">
-               <number>0</number>
+               <number>4</number>
               </property>
               <property name="topMargin">
                <number>0</number>
               </property>
               <item>
-               <widget class="QLabel" name="label_6">
-                <property name="font">
-                 <font>
-                  <bold>true</bold>
-                 </font>
-                </property>
-                <property name="text">
-                 <string>Repository:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QComboBox" name="github_repo">
+               <widget class="QLineEdit" name="dataset_filter">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
                 </property>
-                <property name="sizeAdjustPolicy">
-                 <enum>QComboBox::AdjustToContents</enum>
+                <property name="placeholderText">
+                 <string>Filter account, repo, or dataset...</string>
+                </property>
+                <property name="clearButtonEnabled">
+                 <bool>true</bool>
                 </property>
                </widget>
               </item>
@@ -237,7 +239,7 @@ QMainWindow#FiberDataHub QScrollBar::sub-page {
              </layout>
             </item>
             <item>
-             <widget class="QTableWidget" name="github_tags">
+             <widget class="QTreeWidget" name="github_tree">
               <property name="sizePolicy">
                <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
                 <horstretch>0</horstretch>
@@ -256,24 +258,27 @@ QMainWindow#FiberDataHub QScrollBar::sub-page {
               <property name="selectionBehavior">
                <enum>QAbstractItemView::SelectRows</enum>
               </property>
-              <property name="horizontalScrollMode">
-               <enum>QAbstractItemView::ScrollPerItem</enum>
+              <property name="indentation">
+               <number>14</number>
+              </property>
+              <property name="rootIsDecorated">
+               <bool>true</bool>
+              </property>
+              <property name="uniformRowHeights">
+               <bool>false</bool>
               </property>
               <property name="sortingEnabled">
                <bool>true</bool>
               </property>
-              <attribute name="horizontalHeaderStretchLastSection">
+              <property name="allColumnsShowFocus">
                <bool>true</bool>
-              </attribute>
-              <attribute name="verticalHeaderMinimumSectionSize">
-               <number>18</number>
-              </attribute>
-              <attribute name="verticalHeaderDefaultSectionSize">
-               <number>20</number>
+              </property>
+              <attribute name="headerStretchLastSection">
+               <bool>true</bool>
               </attribute>
               <column>
                <property name="text">
-                <string>Tag</string>
+                <string>Dataset</string>
                </property>
               </column>
               <column>
@@ -288,7 +293,7 @@ QMainWindow#FiberDataHub QScrollBar::sub-page {
               </column>
               <column>
                <property name="text">
-                <string>Title</string>
+                <string>Title / Note</string>
                </property>
               </column>
              </widget>

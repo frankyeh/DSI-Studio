@@ -126,7 +126,8 @@ static void update_status_dot(QToolButton* dot,session_status status,bool pulse)
 // an agent's logo in place of its name, grayed unless ready; agent_logo_html: the same inline in rich text
 static QIcon agent_logo(const QString& provider,bool ready = true)
 {
-    QIcon logo(":/icons/icons/agents/"+provider.toLower()+".svg");
+    QString file = ":/icons/icons/agents/"+provider.toLower()+".svg";
+    QIcon logo(QFile::exists(file) ? file : QString(":/icons/icons/agents/web.svg")); // e.g. AgentServer: an external agent with no logo of its own
     return ready ? logo : QIcon(logo.pixmap(QSize(18,18),qApp->devicePixelRatio(),QIcon::Disabled));
 }
 static QString agent_logo_html(const QString& provider)
