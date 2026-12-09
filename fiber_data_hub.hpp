@@ -2,13 +2,16 @@
 #define FIBER_DATA_HUB_HPP
 
 #include <QBrush>
+#include <QComboBox>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QLinearGradient>
 #include <QMainWindow>
 #include <QNetworkReply>
 #include <QSettings>
 #include <QSharedPointer>
+#include <QStringList>
 #include <QTableWidget>
 #include <QTimer>
 #include <algorithm>
@@ -206,6 +209,12 @@ class FiberDataHub : public QMainWindow
     MainWindow& main_window;
     Ui::FiberDataHub* ui;
     QSettings settings;
+    struct hub_source_info
+    {
+        QString id,name,type,base;
+    };
+    std::vector<hub_source_info> hub_sources;
+    QComboBox* hub_source = nullptr;
     std::vector<QString> github_tsv_link;
     int github_api_rate_limit = 60;
     QString cur_tag;
@@ -213,7 +222,14 @@ class FiberDataHub : public QMainWindow
     std::map<QString,QString> notes,dates;
     std::map<QString,QJsonArray> tags,assets;
     bool initialize(void);
-    void loadTags(QUrl,QString,QJsonArray,int);
+    const hub_source_info& current_source(void) const;
+    QString cache_key(const QString& repo) const { return current_source().id+":"+repo; }
+    QString cache_file(const QString& key) const;
+    QString asset_url(const QJsonObject& asset,bool is_restricted) const;
+    void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,
+                   std::function<bool(const QByteArray&)> accept = {},int timeout_ms = 30000);
+    void finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err);
+    void loadTags(QUrl,QString,bool,QJsonArray,int);
     void loadFiles(void);
     void update_rate_limit(QSharedPointer<QNetworkReply>);
 
