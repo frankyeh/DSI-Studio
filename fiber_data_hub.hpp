@@ -223,7 +223,8 @@ class FiberDataHub : public QMainWindow
     std::map<QString,QJsonArray> tags,assets;
     bool initialize(void);
     const hub_source_info& current_source(void) const;
-    QString cache_key(const QString& repo) const { return current_source().id+":"+repo; }
+    QString github_api_base(void) const;
+    QString cache_key(const QString& repo) const { return repo.contains("restricted") ? repo : current_source().id+":"+repo; }
     QString cache_file(const QString& key) const;
     QString asset_url(const QJsonObject& asset,bool is_restricted) const;
     void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,
