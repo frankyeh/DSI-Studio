@@ -623,7 +623,20 @@ void MainWindow::login(void)
     {
         dns_src->deleteLater();
         if(const auto records = dns_src->textRecords();dns_src->error() == QDnsLookup::NoError && !records.isEmpty())
+        {
             sources_urls = QString(records.first().values().join("")).split(',',Qt::SkipEmptyParts);
+            if(settings.value("hub_sources").toString().isEmpty() && !sources_urls.isEmpty())
+            {
+                auto reply = get(sources_urls.first());
+                connect(reply.get(),&QNetworkReply::finished,this,[this,reply]() mutable
+                {
+                    if(reply->error() == QNetworkReply::NoError)
+                        if(auto data = reply->readAll();!QJsonDocument::fromJson(data).object().value("sources").toArray().isEmpty())
+                            settings.setValue("hub_sources",QString::fromUtf8(data));
+                    reply.reset();
+                });
+            }
+        }
     });
     dns_src->lookup();
 
