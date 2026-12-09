@@ -1093,7 +1093,7 @@ bool src_data::command(std::vector<std::string> cmds)
     if(cmd == "add_other_image") // param: [name:]file, the name defaulting to the file name
     {
         auto pos = param.find(':');
-        bool named = pos != std::string::npos && pos != 1 && !tipl::begins_with(param,"http") && !tipl::begins_with(param,"fdh://");
+        bool named = pos != std::string::npos && pos != 1 && !tipl::begins_with(param,{"http","fdh://"});
         std::filesystem::path path = named ? param.substr(pos+1) : param;
         if(!add_other_image(named ? param.substr(0,pos) : tipl::remove_all_suffix(path.filename().u8string()),path))
             return false;
@@ -1594,7 +1594,7 @@ bool src_data::scheme_balance(void)
 
 bool src_data::add_other_image(const std::string& name,const std::filesystem::path& filename)
 {
-    if(tipl::begins_with(filename.u8string(),"http") || tipl::begins_with(filename.u8string(),"fdh://"))
+    if(tipl::begins_with(filename.u8string(),{"http","fdh://"}))
     {
         voxel.other_image.push_back(tipl::image<3>());
         voxel.other_image_name.push_back(filename.u8string());
