@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QApplication>
 #include <QDir>
+#include <QSettings>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -25,70 +26,153 @@ bool download_file(const std::string& url,
                    bool check_size = false)
 {
     namespace fs = std::filesystem;
-    if(!tipl::begins_with(url,"http"))
+    if(!tipl::begins_with(url,"http") && !tipl::begins_with(url,"fdh://"))
         return true;
 
     bool has_local = fs::exists(local_path);
     if(has_local && !check_size)
         return true;
 
-    QNetworkAccessManager manager;
-    QNetworkRequest request{QUrl(QString::fromStdString(url))};
-    request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    if(has_local)
+    // Resolve public FDH URLs ("fdh://org/repo/tag/file", or URLs matching any source in cached sources.json)
+    // into ordered candidate URLs from sources.json without hardcoding storage hosts.
+    std::vector<std::string> candidates;
     {
-        auto* reply = manager.head(request);
-        while(!reply->isFinished())
-            QApplication::processEvents();
-
-        auto online_size = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-        bool online_ok = reply->error() == QNetworkReply::NoError && online_size > 0;
-        reply->deleteLater();
-
-        std::error_code ec;
-        if(!online_ok || fs::file_size(local_path,ec) == uintmax_t(online_size))
-            return true;
+        auto root = QJsonDocument::fromJson(QSettings().value("hub_sources").toString().toUtf8()).object();
+        auto sources = root.value("sources").toArray();
+        auto trim_slash = [](QString s){while(s.endsWith('/')) s.chop(1);return s;};
+        QString qurl = QString::fromStdString(url),repo,tag,file;
+        if(qurl.startsWith("fdh://"))
+        {
+            if(auto seg = qurl.mid(6).split('/',Qt::SkipEmptyParts);seg.size() == 4)
+                repo = seg[0]+"/"+seg[1],tag = seg[2],file = seg[3];
+        }
+        else if(!qurl.contains("restricted"))
+        {
+            auto is_fdh_repo = [&](const QString& r)
+            {
+                for(const auto& each : root.value("repos").toArray())
+                    if(each.toObject().value("id").toString() == r)
+                        return true;
+                return false;
+            };
+            for(const auto& each : sources)
+            {
+                auto obj = each.toObject();
+                QString type = obj.value("type").toString();
+                QString prefix = trim_slash(obj.value(type == "github_releases" ? "download_base" : "base").toString());
+                if(prefix.isEmpty() || !qurl.startsWith(prefix+"/"))
+                    continue;
+                auto seg = qurl.mid(prefix.size()+1).split('/',Qt::SkipEmptyParts);
+                if(type == "github_releases" && seg.size() == 6 && seg[2] == "releases" && seg[3] == "download" && is_fdh_repo(seg[0]+"/"+seg[1]))
+                {
+                    repo = seg[0]+"/"+seg[1],tag = seg[4],file = QUrl::fromPercentEncoding(seg[5].toUtf8());
+                    break;
+                }
+                if(type == "flat_http" && seg.size() == 4 && is_fdh_repo(seg[0]+"/"+seg[1]))
+                {
+                    repo = seg[0]+"/"+seg[1],tag = seg[2],file = QUrl::fromPercentEncoding(seg[3].toUtf8());
+                    break;
+                }
+            }
+        }
+        if(!repo.isEmpty())
+        {
+            QString encoded_file = QString::fromUtf8(QUrl::toPercentEncoding(file));
+            for(const auto& each : sources)
+            {
+                auto obj = each.toObject();
+                QString type = obj.value("type").toString(),u;
+                if(type == "flat_http")
+                {
+                    if(auto base = trim_slash(obj.value("base").toString());!base.isEmpty())
+                        u = base+"/"+repo+"/"+tag+"/"+encoded_file;
+                }
+                else if(type == "github_releases")
+                {
+                    if(auto dl = trim_slash(obj.value("download_base").toString());!dl.isEmpty())
+                        u = dl+"/"+repo+"/releases/download/"+tag+"/"+encoded_file;
+                }
+                if(!u.isEmpty())
+                    if(auto s = u.toStdString();std::find(candidates.begin(),candidates.end(),s) == candidates.end())
+                        candidates.push_back(std::move(s));
+            }
+            if(candidates.empty() && qurl.startsWith("fdh://"))
+                return error_msg = "Fiber Data Hub sources are unavailable",false;
+        }
+        if(candidates.empty())
+            candidates.push_back(url);
     }
 
-    tipl::progress p("downloading " + fs::path(url).filename().string(),true);
-    fs::create_directories(local_path.parent_path());
+    QNetworkAccessManager manager;
+    for(size_t i = 0;i < candidates.size();++i)
+    {
+        const auto& cur_url = candidates[i];
+        QNetworkRequest request{QUrl(QString::fromStdString(cur_url))};
+        request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+        if(has_local)
+        {
+            auto* reply = manager.head(request);
+            while(!reply->isFinished())
+                QApplication::processEvents();
 
-    auto tmp = local_path;
-    tmp += ".download" + std::to_string(QCoreApplication::applicationPid()); // per process, so parallel downloads do not collide
-    fs::remove(tmp);
+            auto online_size = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+            bool online_ok = reply->error() == QNetworkReply::NoError && online_size > 0;
+            reply->deleteLater();
 
-    QFile out(tipl::qt::to_qstring(tmp));
-    if(!out.open(QFile::WriteOnly))
-        return error_msg = "failed to save " + tmp.u8string(),false;
+            std::error_code ec;
+            if(!online_ok || fs::file_size(local_path,ec) == uintmax_t(online_size))
+                return true;
+        }
 
-    auto* reply = manager.get(request);
+        tipl::progress p("downloading " + fs::path(url).filename().string(),true);
+        fs::create_directories(local_path.parent_path());
 
-    qint64 received = 0,total = 1;
-    QObject::connect(reply,&QNetworkReply::readyRead,[&]{out.write(reply->readAll());});
-    QObject::connect(reply,&QNetworkReply::downloadProgress,
-                     [&](qint64 r,qint64 t){received = r; total = t > 0 ? t : r+1;});
+        auto tmp = local_path;
+        tmp += ".download" + std::to_string(QCoreApplication::applicationPid()); // per process, so parallel downloads do not collide
+        fs::remove(tmp);
 
-    while(!reply->isFinished() && p(received >> 10,(total >> 10) + 1))
-        QApplication::processEvents();
+        QFile out(tipl::qt::to_qstring(tmp));
+        if(!out.open(QFile::WriteOnly))
+            return error_msg = "failed to save " + tmp.u8string(),false;
 
-    out.write(reply->readAll());
-    out.close();
+        auto* reply = manager.get(request);
 
-    bool ok = !p.aborted() && reply->error() == QNetworkReply::NoError;
-    if(!ok)
-        error_msg = p.aborted() ? "download aborted" : reply->errorString().toStdString();
-    reply->deleteLater();
+        qint64 received = 0,total = 1;
+        QObject::connect(reply,&QNetworkReply::readyRead,[&]{out.write(reply->readAll());});
+        QObject::connect(reply,&QNetworkReply::downloadProgress,
+                         [&](qint64 r,qint64 t){received = r; total = t > 0 ? t : r+1;});
 
-    if(!ok)
-        return fs::remove(tmp),has_local;
+        while(!reply->isFinished() && p(received >> 10,(total >> 10) + 1))
+            QApplication::processEvents();
 
-    std::error_code ec;
-    if(has_local)
-        fs::remove(local_path,ec);
-    fs::rename(tmp,local_path,ec);
-    if(ec) // another process installed the file first
-        fs::remove(tmp,ec);
-    return fs::exists(local_path);
+        out.write(reply->readAll());
+        out.close();
+
+        bool aborted = p.aborted();
+        bool ok = !aborted && reply->error() == QNetworkReply::NoError;
+        if(!ok)
+            error_msg = aborted ? "download aborted" : reply->errorString().toStdString();
+        reply->deleteLater();
+
+        if(!ok)
+        {
+            fs::remove(tmp);
+            if(aborted)
+                return has_local;
+            if(i+1 < candidates.size())
+                tipl::warning() << error_msg << ", trying " << candidates[i+1];
+            continue;
+        }
+
+        std::error_code ec;
+        if(has_local)
+            fs::remove(local_path,ec);
+        fs::rename(tmp,local_path,ec);
+        if(ec) // another process installed the file first
+            fs::remove(tmp,ec);
+        return fs::exists(local_path);
+    }
+    return has_local;
 }
 
 extern std::vector<std::vector<std::string> > unet_http;
@@ -440,7 +524,7 @@ bool CustomSliceModel::load_slices(void)
     to_slice.identity();
 
     auto source = source_file_name.u8string();
-    if(tipl::begins_with(source,"http"))
+    if(tipl::begins_with(source,"http") || tipl::begins_with(source,"fdh://"))
     {
         auto store_path = std::filesystem::path(handle->fib_file_name).parent_path() /
                           std::filesystem::path(source_file_name).filename();
