@@ -80,25 +80,31 @@ FiberDataHub::~FiberDataHub()
     delete ui;
 }
 
+QString FiberDataHub::github_api_base(void) const
+{
+    if(const auto& src = current_source();src.type == "github_releases")
+        return src.base;
+    for(const auto& src : hub_sources)
+        if(src.type == "github_releases")
+            return src.base;
+    return "https://api.github.com"; // fallback solely for access_token-authenticated data-restricted/* repos
+}
+
 // adds the repositories under data-restricted, called again by the main window once registration returns the token
 void FiberDataHub::list_restricted_repos(void)
 {
     if(access_token.isEmpty())
         return;
-    QString api_base;
-    for(const auto& src : hub_sources)
-        if(src.type == "github_releases" && !src.base.isEmpty())
-            api_base = src.base;
-    if(api_base.isEmpty())
-        return;
-    auto reply = main_window.get(QUrl(api_base+"/orgs/data-restricted/repos?type=all&per_page=100"));
-    connect(reply.get(),&QNetworkReply::finished,this,[this,reply]
+    auto reply = main_window.get(QUrl(github_api_base()+"/orgs/data-restricted/repos?type=all&per_page=100"));
+    connect(reply.get(),&QNetworkReply::finished,this,[this,reply]() mutable
     {
         if(reply->error() != QNetworkReply::NoError)
-            return void(tipl::warning() << "cannot list data-restricted repositories: " << reply->errorString().toStdString());
-        for(const auto& each : QJsonDocument::fromJson(reply->readAll()).array())
-            if(auto repo = each.toObject().value("full_name").toString();ui->github_repo->findData(repo) < 0)
-                ui->github_repo->addItem(repo,repo); // the name contains "restricted", so its files are fetched with the token
+            tipl::warning() << "cannot list data-restricted repositories: " << reply->errorString().toStdString();
+        else
+            for(const auto& each : QJsonDocument::fromJson(reply->readAll()).array())
+                if(auto repo = each.toObject().value("full_name").toString();ui->github_repo->findData(repo) < 0)
+                    ui->github_repo->addItem(repo,repo); // the name contains "restricted", so its files are fetched with the token
+        reply.reset();
     });
 }
 
@@ -120,9 +126,9 @@ QString FiberDataHub::cache_file(const QString& key) const
 
 QString FiberDataHub::asset_url(const QJsonObject& asset,bool is_restricted) const
 {
-    const auto& src = current_source();
     if(is_restricted)
-        return src.type == "github_releases" ? asset.value("url").toString() : QString();
+        return asset.value("url").toString();
+    const auto& src = current_source();
     if(auto u = asset.value("urls").toObject().value(src.id).toString();!u.isEmpty())
         return u;
     if(src.type == "flat_http")
@@ -618,14 +624,6 @@ void FiberDataHub::on_github_repo_currentIndexChanged(int index)
     QString repo = ui->github_repo->currentData().toString();
     QString key = cache_key(repo);
     bool is_restricted = repo.contains("restricted");
-    if(is_restricted && src.type == "flat_http")
-    {
-        notes.clear();
-        assets.clear();
-        ui->github_tags->setRowCount(0);
-        ui->tag_date->setText("Not on "+src.name);
-        return;
-    }
     if(tags.find(key) == tags.end())
     {
         QFile f(cache_file(key));
@@ -674,7 +672,7 @@ void FiberDataHub::on_github_repo_currentIndexChanged(int index)
 
     for(const auto& each : agg)
     {
-        if(src.type == "flat_http" && assets[each.first].isEmpty())
+        if(!is_restricted && src.type == "flat_http" && assets[each.first].isEmpty())
             continue;
         int row = ui->github_tags->rowCount();
         ui->github_tags->insertRow(row);
@@ -713,12 +711,16 @@ void FiberDataHub::on_load_tags_clicked()
     notes.clear();
     assets.clear();
     ui->github_tags->setRowCount(0);
-    if(src.type == "flat_http" && is_restricted)
-        return ui->tag_date->setText("Not on "+src.name);
-
     ui->github_tags->setSortingEnabled(false);
     ui->tag_date->setText("Loading...");
     ui->load_tags->setEnabled(false);
+    if(is_restricted || src.type == "github_releases")
+    {
+        QString url = github_api_base()+"/repos/"+repo+"/releases";
+        static const int per_page[] = {64,32,16,8,4};
+        int page_size = per_page[std::clamp(github_api_rate_limit/15,0,4)];
+        return QTimer::singleShot(0,this,[this,url,key,is_restricted,page_size](){loadTags(QUrl(url),key,is_restricted,QJsonArray(),page_size);});
+    }
     if(src.type == "flat_http")
     {
         QString url = src.base+"/"+repo+"/index.json";
@@ -728,13 +730,6 @@ void FiberDataHub::on_load_tags_clicked()
             auto root = err.isEmpty() ? QJsonDocument::fromJson(data).object() : QJsonObject();
             finish_catalog(key,root.value("tags").toArray(),root.value("date").toString(),err);
         },[](const QByteArray& d){return QJsonDocument::fromJson(d).object().value("tags").isArray();});
-    }
-    if(src.type == "github_releases")
-    {
-        QString url = src.base+"/repos/"+repo+"/releases";
-        static const int per_page[] = {64,32,16,8,4};
-        int page_size = per_page[std::clamp(github_api_rate_limit/15,0,4)];
-        return QTimer::singleShot(0,this,[this,url,key,is_restricted,page_size](){loadTags(QUrl(url),key,is_restricted,QJsonArray(),page_size);});
     }
     finish_catalog(key,{},{},"Unsupported Fiber Data Hub source: "+src.type);
 }
@@ -820,6 +815,8 @@ void FiberDataHub::loadTags(QUrl url,QString key,bool is_restricted,QJsonArray a
         reply.reset();
         if(QUrl nextPg(m.captured(1));m.hasMatch() && nextPg.isValid())
         {
+            if(is_restricted)
+                nextPg.setPath(url.path()); // keep /repos/data-restricted/... so MainWindow::get() still attaches access_token
             int delay = github_api_rate_limit < 20 ? 5000 : github_api_rate_limit < 40 ? 1000 : 0;
             return QTimer::singleShot(delay,this,[this,nextPg,key,is_restricted,array,per_page]()
             {
