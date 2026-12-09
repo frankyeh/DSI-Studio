@@ -85,7 +85,13 @@ void FiberDataHub::list_restricted_repos(void)
 {
     if(access_token.isEmpty())
         return;
-    auto reply = main_window.get(QUrl("https://api.github.com/orgs/data-restricted/repos?type=all&per_page=100"));
+    QString api_base;
+    for(const auto& src : hub_sources)
+        if(src.type == "github_releases" && !src.base.isEmpty())
+            api_base = src.base;
+    if(api_base.isEmpty())
+        return;
+    auto reply = main_window.get(QUrl(api_base+"/orgs/data-restricted/repos?type=all&per_page=100"));
     connect(reply.get(),&QNetworkReply::finished,this,[this,reply]
     {
         if(reply->error() != QNetworkReply::NoError)
@@ -98,11 +104,11 @@ void FiberDataHub::list_restricted_repos(void)
 
 const FiberDataHub::hub_source_info& FiberDataHub::current_source(void) const
 {
-    static const hub_source_info fallback{"github","GitHub Releases","github_releases","https://api.github.com"};
+    static const hub_source_info empty;
     int idx = hub_source ? hub_source->currentIndex() : -1;
     if(idx >= 0 && size_t(idx) < hub_sources.size())
         return hub_sources[size_t(idx)];
-    return hub_sources.empty() ? fallback : hub_sources.front();
+    return hub_sources.empty() ? empty : hub_sources.front();
 }
 
 QString FiberDataHub::cache_file(const QString& key) const
@@ -269,16 +275,14 @@ bool FiberDataHub::initialize()
                 auto obj = each.toObject();
                 QString id = obj.value("id").toString(),name = obj.value("name").toString(),
                         type = obj.value("type").toString(),base = obj.value("base").toString();
-                if(id.isEmpty())
-                    continue;
                 while(base.endsWith('/'))
                     base.chop(1);
-                if(type == "github_releases" && base.isEmpty())
-                    base = "https://api.github.com";
+                if(id.isEmpty() || base.isEmpty())
+                    continue;
                 hub_sources.push_back({id,name.isEmpty() ? id : name,type,base});
             }
             if(hub_sources.empty())
-                hub_sources.push_back({"github","GitHub Releases","github_releases","https://api.github.com"});
+                return fail(src_err.isEmpty() ? QString("Fiber Data Hub sources are unavailable") : "Fiber Data Hub sources error: "+src_err);
 
             QSignalBlocker block_src(hub_source);
             hub_source->clear();
@@ -289,72 +293,44 @@ bool FiberDataHub::initialize()
             hub_source->show();
         }
 
-        // Download or update hub content
+        // Download or update optional hub welcome note
         QString url = main_window.fiber_data_hub_url(),content_err;
-        bool has_source_repos = !sources_root.value("repos").toArray().isEmpty();
         QString content = QString::fromUtf8(sync_setting("hub_content",url.isEmpty() ? QStringList() : QStringList{url},
                                                          [](const QByteArray& d){return !d.isEmpty();},content_err));
-        if(content.isEmpty() && !has_source_repos)
-            return fail(content_err.isEmpty() ? QString("Fiber Data Hub URL is unavailable") : "Fiber Data Hub network error: "+content_err);
         if(content.isEmpty() && !content_err.isEmpty())
             tipl::warning() << "cannot load Fiber Data Hub note: " << content_err.toStdString();
 
-        // Parse repository list and build hub note
+        // Populate repository list from sources.json and render welcome note
         {
-            QString md,line;
-            md.reserve(content.size());
             ui->github_repo->clear();
-
             QSignalBlocker block(ui->github_repo);
+            for(const auto& each : sources_root.value("repos").toArray())
+            {
+                auto obj = each.toObject();
+                QString id = obj.value("id").toString(),label = obj.value("label").toString();
+                if(!id.isEmpty())
+                    ui->github_repo->addItem(label.isEmpty() ? id : label,id);
+            }
+            if(!ui->github_repo->count())
+                return fail("No Fiber Data Hub repositories found");
+
             if(!content.isEmpty())
             {
+                QString md,line;
+                md.reserve(content.size());
                 QTextStream in(&content);
-                const QString mark = "](https://github.com/";
-
                 for(bool first = true;in.readLineInto(&line);first = false)
                 {
                     if(first)
                         continue;
-
                     int p = 0;
                     while(p < line.size() && line[p].isSpace())
                         ++p;
-                    if(line.mid(p).startsWith("<img src"))
-                        continue;
-
-                    md += line+"\n";
-                    if(!line.startsWith("- "))
-                        continue;
-
-                    int m = line.indexOf(mark);
-                    if(m < 0)
-                        continue;
-
-                    int b = line.lastIndexOf('[',m);
-                    int r = m+mark.size();
-                    int s = line.indexOf('/',r);
-                    int e = s < 0 ? -1 : line.indexOf('/',s+1);
-                    if(e < 0 && s >= 0)
-                        e = line.indexOf(')',s+1);
-
-                    if(b >= 0 && e > s)
-                        ui->github_repo->addItem(line.mid(b+1,m-b-1),line.mid(r,e-r));
+                    if(!line.mid(p).startsWith("<img src"))
+                        md += line+"\n";
                 }
-            }
-            if(!ui->github_repo->count())
-                for(const auto& each : sources_root.value("repos").toArray())
-                {
-                    auto obj = each.toObject();
-                    QString id = obj.value("id").toString(),label = obj.value("label").toString();
-                    if(!id.isEmpty())
-                        ui->github_repo->addItem(label.isEmpty() ? id : label,id);
-                }
-
-            if(!ui->github_repo->count())
-                return fail("No Fiber Data Hub repositories found");
-
-            if(!md.isEmpty())
                 ui->github_note->setMarkdown(md);
+            }
             on_github_repo_currentIndexChanged(0);
         }
 
