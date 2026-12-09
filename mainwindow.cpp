@@ -618,15 +618,11 @@ extern const char* version_string;
 void MainWindow::login(void)
 {
     setWindowTitle(windowTitle() + "(Offline)");
-    QDnsLookup* dns_src = new QDnsLookup(this);
-    dns_src->setType(QDnsLookup::TXT);
-    dns_src->setName(QString("source.") + DSI_STUDIO_LOGIN);
+    auto* dns_src = new QDnsLookup(QDnsLookup::TXT,QString("source.")+DSI_STUDIO_LOGIN,this);
     connect(dns_src,&QDnsLookup::finished,this,[this,dns_src]()
     {
         dns_src->deleteLater();
-        if(dns_src->error() != QDnsLookup::NoError)
-            return;
-        if(auto records = dns_src->textRecords();!records.isEmpty())
+        if(const auto records = dns_src->textRecords();dns_src->error() == QDnsLookup::NoError && !records.isEmpty())
             sources_urls = QString(records.first().values().join("")).split(',',Qt::SkipEmptyParts);
     });
     dns_src->lookup();
