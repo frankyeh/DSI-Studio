@@ -244,7 +244,7 @@ bool tracking_window::command(std::vector<std::string> cmd)
             auto& slice = slices[index];
             auto custom = std::dynamic_pointer_cast<CustomSliceModel>(slice);
             auto status = !custom ? "ready" : custom->running ? "registering" :
-                          tipl::begins_with(custom->source_file_name.u8string(),"http") ?
+                          (tipl::begins_with(custom->source_file_name.u8string(),"http") || tipl::begins_with(custom->source_file_name.u8string(),"fdh://")) ?
                           "available" : "ready";
             tipl::out() << index << "\t" << (index == ui->SliceModality->currentIndex()) << "\t"
                         << ui->SliceModality->itemText(index).toStdString() << "\t" << status;
@@ -2194,7 +2194,7 @@ bool tracking_window::addSlices(std::shared_ptr<SliceModel> new_slice)
 }
 bool tracking_window::addSlices(const std::string& name,const std::filesystem::path& path)
 {
-    if(!tipl::begins_with(path.u8string(),"http") && !std::filesystem::exists(path))
+    if(!tipl::begins_with(path.u8string(),"http") && !tipl::begins_with(path.u8string(),"fdh://") && !std::filesystem::exists(path))
         return false;
     return addSlices(std::dynamic_pointer_cast<SliceModel>(
                 std::make_shared<CustomSliceModel>(handle,std::make_shared<slice_model>(name,path))));
