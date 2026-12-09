@@ -67,9 +67,11 @@ public:
     bool open_template(QString name);
     void add_work_dir(QString dir);
     QString fiber_data_hub_url(void) const { return info.value(4); }
+    QStringList fiber_data_hub_sources_urls(void) const { return sources_urls; }
     QString work_dir(void) const;
 private:
     QStringList info;
+    QStringList sources_urls;
     FiberDataHub* fiber_data_hub = nullptr;
     void login(void);
 private slots:
