@@ -227,8 +227,7 @@ class FiberDataHub : public QMainWindow
     QString cache_key(const QString& repo) const { return repo.contains("restricted") ? repo : current_source().id+":"+repo; }
     QString cache_file(const QString& key) const;
     QString asset_url(const QJsonObject& asset,bool is_restricted) const;
-    void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,
-                   std::function<bool(const QByteArray&)> accept = {},int timeout_ms = 30000);
+    void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,std::function<bool(const QByteArray&)> accept);
     void finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err);
     void loadTags(QUrl,QString,bool,QJsonArray,int);
     void loadFiles(void);

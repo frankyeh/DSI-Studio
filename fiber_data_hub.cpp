@@ -81,8 +81,6 @@ FiberDataHub::~FiberDataHub()
 
 QString FiberDataHub::github_api_base(void) const
 {
-    if(const auto& src = current_source();src.type == "github_releases")
-        return src.base;
     for(const auto& src : hub_sources)
         if(src.type == "github_releases")
             return src.base;
@@ -128,12 +126,10 @@ QString FiberDataHub::asset_url(const QJsonObject& asset,bool is_restricted) con
     if(is_restricted)
         return asset.value("url").toString();
     const auto& src = current_source();
-    if(auto u = asset.value("urls").toObject().value(src.id).toString();!u.isEmpty())
-        return u;
     if(src.type == "flat_http")
     {
         QString path = asset.value("path").toString();
-        if(!path.isEmpty() && !src.base.isEmpty())
+        if(!path.isEmpty())
             for(const auto& m : asset.value("mirrors").toArray())
                 if(m.toString() == src.id)
                     return src.base+"/"+QString::fromUtf8(QUrl::toPercentEncoding(path,"/"));
@@ -143,30 +139,24 @@ QString FiberDataHub::asset_url(const QJsonObject& asset,bool is_restricted) con
     return {};
 }
 
-void FiberDataHub::get_first(QStringList urls,std::function<void(QByteArray,QString)> done,
-                             std::function<bool(const QByteArray&)> accept,int timeout_ms)
+void FiberDataHub::get_first(QStringList urls,std::function<void(QByteArray,QString)> done,std::function<bool(const QByteArray&)> accept)
 {
-    if(urls.isEmpty())
-        return done({},"No source URL available");
     auto reply = main_window.get(urls.takeFirst());
-    if(!reply)
-        return urls.isEmpty() ? done({},"Network request failed") : get_first(urls,std::move(done),std::move(accept),timeout_ms);
-    QTimer::singleShot(timeout_ms,reply.get(),&QNetworkReply::abort);
-    connect(reply.get(),&QNetworkReply::finished,this,[this,reply,urls,done = std::move(done),accept = std::move(accept),timeout_ms](void) mutable
+    QTimer::singleShot(30000,reply.get(),&QNetworkReply::abort);
+    connect(reply.get(),&QNetworkReply::finished,this,[this,reply,urls,done = std::move(done),accept = std::move(accept)](void) mutable
     {
-        auto err_code = reply->error();
-        auto data = err_code == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-        QString err = err_code == QNetworkReply::NoError ? QString() :
-                      err_code == QNetworkReply::OperationCanceledError ? QString("Network timeout") : showQNetworkReplyError(reply.get());
+        QString err = reply->error() == QNetworkReply::OperationCanceledError ? QString("Network timeout") :
+                      reply->error() != QNetworkReply::NoError ? showQNetworkReplyError(reply.get()) : QString();
+        auto data = reply->readAll();
         reply.reset();
-        if(err.isEmpty() && (!accept || accept(data)))
+        if(err.isEmpty() && accept(data))
             return done(std::move(data),QString());
         if(err.isEmpty())
             err = "Invalid response format";
         if(!urls.isEmpty())
         {
             tipl::warning() << err.toStdString() << ", trying " << urls.first().toStdString();
-            return get_first(urls,std::move(done),std::move(accept),timeout_ms);
+            return get_first(urls,std::move(done),std::move(accept));
         }
         done({},err);
     });
@@ -225,34 +215,17 @@ bool FiberDataHub::initialize()
             },std::move(accept));
             return cached;
         }
-        for(int i = 0;i < urls.size();++i)
+        QEventLoop loop;
+        get_first(urls,[&](QByteArray data,QString e)
         {
-            auto reply = main_window.get(urls[i]);
-            if(!reply)
-            {
-                err = "Network request failed";
-                continue;
-            }
-            QEventLoop loop;
-            connect(reply.get(),&QNetworkReply::finished,&loop,&QEventLoop::quit);
-            QTimer::singleShot(30000,&loop,&QEventLoop::quit);
-            loop.exec();
-            if(!reply->isFinished())
-                reply->abort(),err = "Network timeout";
-            else if(reply->error() != QNetworkReply::NoError)
-                err = showQNetworkReplyError(reply.get());
-            else if(auto data = reply->readAll();accept(data))
-            {
-                err.clear();
-                settings.setValue(setting_key,QString::fromUtf8(data));
-                return data;
-            }
-            else
-                err = "Invalid response format";
-            if(i+1 < urls.size())
-                tipl::warning() << err.toStdString() << ", trying " << urls[i+1].toStdString();
-        }
-        return {};
+            cached = e.isEmpty() ? data : QByteArray();
+            err = e;
+            loop.quit();
+        },std::move(accept));
+        loop.exec();
+        if(!cached.isEmpty())
+            settings.setValue(setting_key,QString::fromUtf8(cached));
+        return cached;
     };
 
     fetch_github = true;
@@ -780,7 +753,6 @@ void FiberDataHub::loadTags(QUrl url,QString key,bool is_restricted,QJsonArray a
 
     tipl::out() << "loading " << url.toString().toStdString();
     auto reply = main_window.get(url);
-    QTimer::singleShot(30000,reply.get(),&QNetworkReply::abort);
     connect(reply.get(),&QNetworkReply::finished,this,[this,reply,url,key,is_restricted,array,per_page]() mutable
     {
         if(reply->error() != QNetworkReply::NoError)
@@ -795,8 +767,7 @@ void FiberDataHub::loadTags(QUrl url,QString key,bool is_restricted,QJsonArray a
                     loadTags(url,key,is_restricted,array,per_page);
                 });
             }
-            QString err = reply->error() == QNetworkReply::OperationCanceledError ?
-                          QString("Network timeout") : showQNetworkReplyError(reply.get());
+            QString err = showQNetworkReplyError(reply.get());
             reply.reset();
             return finish_catalog(key,{},{},err);
         }
