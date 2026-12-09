@@ -3210,7 +3210,7 @@ bool src_data::regenerate_b_table(std::filesystem::path reference_file)
         if(dsi)
             return error_msg = "a DSI SRC needs an explicit DSI reference SRC: the template's reference is multishell",false;
         const auto& name = template_name_list[voxel.template_id];
-        const std::string url = "https://github.com/data-others/atlas/releases/download/" + name + "/" + name + ".sz";
+        const std::string url = "fdh://data-others/atlas/" + name + "/" + name + ".sz";
         reference_file = tipl::qt::to_path(QStandardPaths::writableLocation(QStandardPaths::TempLocation))/"data-others/atlas"/name/(name+".sz");
         if(!reference.load_from_file(reference_file) || !reference.read_b0(reference_b0)) // missing or invalid cache
         {
