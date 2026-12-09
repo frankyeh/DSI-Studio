@@ -27,7 +27,7 @@ bool download_file(const std::string& url,
                    bool check_size = false)
 {
     namespace fs = std::filesystem;
-    if(!tipl::begins_with(url,"http") && !tipl::begins_with(url,"fdh://"))
+    if(!tipl::begins_with(url,{"http","fdh://"}))
         return true;
 
     bool has_local = fs::exists(local_path);
@@ -37,6 +37,7 @@ bool download_file(const std::string& url,
     // Resolve public FDH URLs ("fdh://org/repo/tag/file", or URLs matching any source in cached sources.json)
     // into ordered candidate URLs from sources.json without hardcoding storage hosts.
     QNetworkAccessManager manager;
+    manager.setTransferTimeout(15000); // a stalled source or mirror fails over instead of hanging
     QStringList candidates;
     {
         QSettings settings;
@@ -66,8 +67,18 @@ bool download_file(const std::string& url,
                     }
                 }
         }
-        auto sources = root.value("sources").toArray();
-        auto trim_slash = [](QString s){while(s.endsWith('/')) s.chop(1);return s;};
+        // usable mirrors as (type,prefix), in sources.json order
+        std::vector<std::pair<QString,QString> > mirrors;
+        for(const auto& each : root.value("sources").toArray())
+        {
+            auto obj = each.toObject();
+            QString type = obj.value("type").toString();
+            QString prefix = obj.value(type == "github_releases" ? "download_base" : "base").toString();
+            while(prefix.endsWith('/'))
+                prefix.chop(1);
+            if(!prefix.isEmpty() && (type == "flat_http" || type == "github_releases"))
+                mirrors.push_back({type,prefix});
+        }
         QString repo,tag,file;
         if(qurl.startsWith("fdh://"))
         {
@@ -83,12 +94,9 @@ bool download_file(const std::string& url,
                         return true;
                 return false;
             };
-            for(const auto& each : sources)
+            for(const auto& [type,prefix] : mirrors)
             {
-                auto obj = each.toObject();
-                QString type = obj.value("type").toString();
-                QString prefix = trim_slash(obj.value(type == "github_releases" ? "download_base" : "base").toString());
-                if(prefix.isEmpty() || !qurl.startsWith(prefix+"/"))
+                if(!qurl.startsWith(prefix+"/"))
                     continue;
                 auto seg = qurl.mid(prefix.size()+1).split('/',Qt::SkipEmptyParts);
                 if(type == "github_releases" && seg.size() == 6 && seg[2] == "releases" && seg[3] == "download" && is_fdh_repo(seg[0]+"/"+seg[1]))
@@ -102,15 +110,8 @@ bool download_file(const std::string& url,
         if(!repo.isEmpty())
         {
             QString encoded_file = QString::fromUtf8(QUrl::toPercentEncoding(file));
-            for(const auto& each : sources)
-            {
-                auto obj = each.toObject();
-                QString type = obj.value("type").toString();
-                QString prefix = trim_slash(obj.value(type == "github_releases" ? "download_base" : "base").toString());
-                if(prefix.isEmpty() || (type != "flat_http" && type != "github_releases"))
-                    continue;
+            for(const auto& [type,prefix] : mirrors)
                 candidates.push_back(prefix+"/"+repo+(type == "github_releases" ? "/releases/download/" : "/")+tag+"/"+encoded_file);
-            }
             if(candidates.empty() && qurl.startsWith("fdh://"))
                 return error_msg = "Fiber Data Hub sources are unavailable",false;
         }
@@ -537,7 +538,7 @@ bool CustomSliceModel::load_slices(void)
     to_slice.identity();
 
     auto source = source_file_name.u8string();
-    if(tipl::begins_with(source,"http") || tipl::begins_with(source,"fdh://"))
+    if(tipl::begins_with(source,{"http","fdh://"}))
     {
         auto store_path = std::filesystem::path(handle->fib_file_name).parent_path() /
                           std::filesystem::path(source_file_name).filename();
