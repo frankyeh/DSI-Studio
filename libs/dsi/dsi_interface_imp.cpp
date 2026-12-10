@@ -131,6 +131,15 @@ bool src_data::reconstruction(void)
         case 7:
             voxel.step_report << "method=QSDR" << std::endl;
             voxel.step_report << "qsdr_reso=" << voxel.qsdr_reso << std::endl;
+            if(!voxel.qsdr_dwi_scheme.empty())
+            {
+                std::vector<unsigned short> fold;
+                std::vector<unsigned int> shell;
+                calculate_shell(src_bvalues,shell);
+                if(!BalanceScheme::parse_scheme(voxel.qsdr_dwi_scheme,fold) || fold.size() != shell.size())
+                    return error_msg = "qsdr_dwi_scheme " + voxel.qsdr_dwi_scheme + " needs one fold per shell (" + std::to_string(shell.size()) + " shells), e.g. o4,o5,o6",false;
+                voxel.step_report << "qsdr_dwi_scheme=" << voxel.qsdr_dwi_scheme << std::endl;
+            }
             voxel.step_report << "template=" << template_name_list[voxel.template_id] << std::endl;
             voxel.step_report << "param=" << voxel.param[0] << std::endl;
             voxel.recon_report
