@@ -1670,7 +1670,7 @@ void FiberDataHub::open_fdh_uri(const QString& raw_uri)
         std::string err;
         QFile::remove(local_path);
         fdh_uri_busy = true; // download_file processes events: a link arriving meanwhile is dropped
-        bool ok = download_file(("fdh://"+repo+"/"+seg[2]+"/"+file).toStdString(),std::filesystem::path(local_path.toStdWString()),err); // fails over across the sources
+        bool ok = download_file(("fdh://"+repo+"/"+seg[2]+"/"+file).toStdString(),std::filesystem::path(local_path.toStdWString()),err,false); // fails over across the sources
         fdh_uri_busy = false;
         if(!ok)
             return void(QMessageBox::critical(this,"ERROR",QString::fromStdString(err)));
