@@ -37,7 +37,10 @@ int rec(tipl::program_option<tipl::out>& po)
         src.voxel.template_id =
             po.get("template",template_name_list,src.voxel.template_id);
         if(src.voxel.method_id == 7) // is qsdr
+        {
             src.voxel.qsdr_reso = po.get("qsdr_reso",src.voxel.qsdr_reso);
+            src.voxel.qsdr_dwi_scheme = po.get("qsdr_dwi_scheme",src.voxel.qsdr_dwi_scheme); // the exported dwi, e.g. o4,o5,o6
+        }
 
     }
 
