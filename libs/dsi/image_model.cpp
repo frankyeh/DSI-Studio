@@ -1305,8 +1305,6 @@ bool src_data::command(std::vector<std::string> cmds)
         if(!space.load_from_file(param))
             return error_msg = space.error_msg,false;
         auto models = fit_shells(space);
-        if(models.empty())
-            return error_msg = space.error_msg,false;
         return align_acpc(space.voxel.vs[0],&space,&models) && log_step();
     }
     // correct for b-table orientation
@@ -1567,12 +1565,9 @@ bool src_data::scheme_balance(const std::string& scheme)
     v.load_from_src(*this);
     if(v.shell.size() >= 5)
         return error_msg = "cannot apply scheme balance due to many shells",false;
-    std::vector<unsigned short> fold;
-    if(!scheme.empty() && (!BalanceScheme::parse_scheme(scheme,fold) || fold.size() != v.shell.size()))
-        return error_msg = "scheme " + scheme + " needs one fold per shell (" + std::to_string(v.shell.size()) + " shells), e.g. o3,o4",false;
 
     BalanceScheme b; // v gets the balanced b-table, b.trans the interpolation of the sorted dwi
-    b.fold = fold;
+    b.parse_scheme(scheme,b.fold);
     b.init(v);
     if(b.trans.empty())
         return tipl::out() << "the sampling scheme is already balanced",true;
@@ -3582,21 +3577,6 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
     if((targets.empty() && scheme.empty()) || sources.empty())
         return error_msg = "please assign the source SRC files and the target SRC files or a scheme",false;
     tipl::progress prog("b-table matching",true);
-    auto acquisition = [](const src_data& src,bool geometry) // the dwi count per shell, and the image geometry of a source
-    {
-        std::vector<int> shell_id;
-        std::vector<float> shell_b;
-        std::vector<std::vector<size_t> > shell_vols;
-        group_shells(src.src_bvalues,false,shell_id,shell_b,shell_vols);
-        std::ostringstream out;
-        if(geometry)
-            out << "dimension " << src.voxel.dim << ", voxel size " << src.voxel.vs << ", ";
-        out << "dwi per shell";
-        for(const auto& each : shell_vols)
-            out << " " << each.size();
-        out << " and " << std::count(shell_id.begin(),shell_id.end(),-1) << " other volumes";
-        return out.str();
-    };
     std::vector<tissue_model> avg;
     src_data space; // the leading target
     if(scheme.empty())
@@ -3609,7 +3589,16 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
             src_data target;
             if(!target.load_from_file(targets[i]))
                 return error_msg = target.error_msg,false;
-            config[i] = acquisition(target,false);
+            std::vector<int> shell_id;
+            std::vector<float> shell_b;
+            std::vector<std::vector<size_t> > shell_vols;
+            group_shells(target.src_bvalues,false,shell_id,shell_b,shell_vols);
+            std::ostringstream out; // the acquisition: the dwi count per shell
+            out << "dwi per shell";
+            for(const auto& each : shell_vols)
+                out << " " << each.size();
+            out << " and " << std::count(shell_id.begin(),shell_id.end(),-1) << " other volumes";
+            config[i] = out.str();
             ndc[i] = target.quality_control_neighboring_dwi_corr().second;
             if((models[i] = fit_shells(target)).empty())
                 notes[i] = target.error_msg;
@@ -3651,7 +3640,6 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
             return error_msg = space.error_msg,false;
     }
 
-    std::string first; // the acquisition of the first source
     for(size_t i = 0;prog(targets.size()+i,targets.size()+sources.size()) && i < sources.size();++i)
     {
         auto out_name = (out_dir.empty() ? sources[i].parent_path() : out_dir)/(tipl::remove_all_suffix(sources[i].filename().u8string())+".matched.sz");
@@ -3664,11 +3652,6 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
         src_data source;
         if(!source.load_from_file(sources[i]))
             return error_msg = source.error_msg,false;
-        auto a = acquisition(source,true);
-        if(first.empty())
-            first = a;
-        if(a != first)
-            return error_msg = sources[i].filename().u8string() + " has " + a + ", unlike the first source with " + first,false;
         if(scheme.empty() && !align)
             source.resample(space.voxel.vs);
         if(!(!scheme.empty() ? source.convert_b_table(scheme) :
