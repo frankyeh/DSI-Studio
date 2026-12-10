@@ -208,8 +208,7 @@ public:
         if(voxel.qsdr && voxel.needs("dwi") && !voxel.shell.empty())
         {
             src_bvectors = voxel.bvectors;
-            if(!voxel.qsdr_dwi_scheme.empty()) // checked by src_data::reconstruction
-                parse_scheme(voxel.qsdr_dwi_scheme,fold);
+            parse_scheme(voxel.qsdr_dwi_scheme,fold);
         }
         shell = voxel.shell;
         shell.push_back(old_q_count);
