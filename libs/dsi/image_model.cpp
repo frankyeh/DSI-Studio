@@ -879,7 +879,7 @@ bool src_data::run_steps(const std::string& reg_file_name,const std::string& ref
     std::vector<std::string> cmds,params;
     while(std::getline(in,step))
     {
-        if(step.empty() || (step != "scheme_balance" && tipl::contains("\n"+voxel.steps,"\n"+step+"\n"))) // a step this file already has is passed
+        if(step.empty() || (!tipl::begins_with(step,"scheme_balance") && tipl::contains("\n"+voxel.steps,"\n"+step+"\n"))) // a step this file already has is passed
                                                                                                          // (scheme_balance checks the scheme itself)
             continue;
         size_t pos = step.find('=');
@@ -1034,8 +1034,8 @@ bool src_data::command(std::vector<std::string> cmds)
                cmd == "save_bval" ? save_bval(param) :
                cmd == "save_bvec" ? save_bvec(param) : (error_msg = "unknown command: " + cmd,false);
     }
-    if(cmd == "scheme_balance") // an already balanced scheme passes (checked by the dwi count of each shell, not the steps)
-        return scheme_balance() && log_step();
+    if(cmd == "scheme_balance") // e.g. =o3,o4; an already balanced scheme passes (checked by the dwi count of each shell)
+        return scheme_balance(param) && log_step();
     if(cmd == "correct_signal_drift") // already applied: passed
         return tipl::contains(voxel.steps,cmd) || (correct_signal_drift() && log_step());
     if(cmd == "remove") // DWI index ranges and b-value conditions, e.g. 1,3:5,8:end or b>3000 or b<100
@@ -1547,17 +1547,21 @@ void src_data::smoothing(void)
     });
     update_dwi_sum();
 }
-// an optional preprocessing step that stores the gqi balanced scheme as physical signals (181, 126, 81, or 46 directions per shell);
-// otherwise gqi and qsdr balance their own copy of the b-table and leave the src unchanged
-bool src_data::scheme_balance(void)
+// an optional preprocessing step that stores a balanced scheme as physical signals; otherwise gqi and qsdr balance their own copy of the
+// b-table and leave the src unchanged; scheme gives the fold of each shell (BalanceScheme::parse_scheme), empty for the default by b-value
+bool src_data::scheme_balance(const std::string& scheme)
 {
     Voxel v; // the sorted dwi, first b0, and shells used by gqi reconstruction
     v.method_id = 4;
     v.load_from_src(*this);
     if(v.shell.size() >= 5)
         return error_msg = "cannot apply scheme balance due to many shells",false;
+    std::vector<unsigned short> fold;
+    if(!scheme.empty() && (!BalanceScheme::parse_scheme(scheme,fold) || fold.size() != v.shell.size()))
+        return error_msg = "scheme " + scheme + " needs one fold per shell (" + std::to_string(v.shell.size()) + " shells), e.g. o3,o4",false;
 
     BalanceScheme b; // v gets the balanced b-table, b.trans the interpolation of the sorted dwi
+    b.fold = fold;
     b.init(v);
     if(b.trans.empty())
         return tipl::out() << "the sampling scheme is already balanced",true;
@@ -3335,8 +3339,24 @@ bool src_data::regenerate_b_table(std::filesystem::path reference_file)
     voxel.report += " The b-vectors were regenerated from a reference scan (" + reference_file.filename().u8string() + ").";
     return true;
 }
+// target_file: a target SRC giving the attenuation, b-values, and directions, or a scheme, e.g. b1000o4,b2000o5, giving the b-value and
+// icosahedral directions (5f^2+1) of each shell, the attenuation being this data's own
 bool src_data::convert_b_table(const std::filesystem::path& target_file)
 {
+    std::vector<unsigned short> fold;
+    std::vector<float> b;
+    if(!std::filesystem::exists(target_file) && BalanceScheme::parse_scheme(target_file.u8string(),fold,&b))
+    {
+        std::vector<float> bvalues(1); // a b0
+        std::vector<tipl::vector<3,float> > bvectors(1);
+        for(size_t t = 0;t < fold.size();++t)
+        {
+            tessellated_icosahedron dir(fold[t]);
+            bvalues.resize(bvalues.size()+dir.half_vertices_count,b[t]);
+            bvectors.insert(bvectors.end(),dir.vertices.begin(),dir.vertices.begin()+dir.half_vertices_count);
+        }
+        return convert_b_table(bvalues,bvectors,{});
+    }
     src_data target;
     if(!target.load_from_file(target_file))
         return error_msg = target.error_msg,false;
@@ -3346,10 +3366,11 @@ bool src_data::convert_b_table(const std::filesystem::path& target_file)
     return convert_b_table(target.src_bvalues,target.src_bvectors,target_t);
 }
 // converts shell DWI to a target b-table (bvalues: recorded, kept in the output and grouped into shells as in group_shells; target:
-// the tissue model of each target shell; the recorded b-values of this data unused): each target shell takes the shell of this data
+// the tissue model of each target shell, the recorded b-values of this data unused; empty: the model of this data's shell nearest
+// in b, its attenuation scaled to the target b, as the Gamma attenuations u_A and u_I grow linearly with b): each target shell takes the shell of this data
 // nearest in attenuation, converted to the target's attenuation and interpolated to the target directions; the other target volumes
 // (b < 500) become b0 with the mean b0
-bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vector<3,float> > bvectors,const std::vector<tissue_model>& target)
+bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vector<3,float> > bvectors,std::vector<tissue_model> target)
 {
     tipl::progress prog("convert to b-table",true);
     std::vector<int> shell_id,target_shell_id;
@@ -3360,6 +3381,14 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
     auto models = fit_shells(*this);
     if(models.empty())
         return false;
+    if(target.empty())
+        for(auto tb : target_shell_b)
+        {
+            auto k = std::min_element(shell_b.begin(),shell_b.end(),[&](float x,float y){return std::abs(x-tb) < std::abs(y-tb);})-shell_b.begin();
+            target.push_back(models[k]);
+            target.back().u_A *= tb/shell_b[k];
+            target.back().u_I *= tb/shell_b[k];
+        }
     std::vector<tipl::image<3> > b0;
     if(!read_b0(b0))
         return false;
