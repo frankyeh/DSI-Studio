@@ -211,8 +211,8 @@ public:
     std::vector<size_t> get_sorted_dwi_index(void);
     void flip_b_table(const unsigned char* order);
     bool regenerate_b_table(std::filesystem::path reference_file); // from a reference SRC aligned to this subject; empty: the current template's reference (<template>.sz)
-    bool convert_b_table(const std::filesystem::path& target_file); // shell DWI converted to the directions and attenuation of a shell SRC
-    bool convert_b_table(std::vector<float> bvalues,std::vector<tipl::vector<3,float> > bvectors,const std::vector<tissue_model>& target); // converted to the attenuation of each target shell
+    bool convert_b_table(const std::filesystem::path& target_file); // shell DWI converted to a shell SRC or a scheme, e.g. b1000o4,b2000o5
+    bool convert_b_table(std::vector<float> bvalues,std::vector<tipl::vector<3,float> > bvectors,std::vector<tissue_model> target); // converted to the attenuation of each target shell (empty: own, scaled with b)
     void flip_dwi(unsigned char type);
     void rotate_one_dwi(unsigned int dwi_index,const tipl::transformation_matrix<double>& affine);
     void rotate(const tipl::shape<3>& new_geo,
@@ -220,7 +220,7 @@ public:
                 const tipl::transformation_matrix<double>& affine);
     void resample(const tipl::vector<3>& new_vs);
     void smoothing(void);
-    bool scheme_balance(void);
+    bool scheme_balance(const std::string& scheme);
     bool correct_signal_drift(void);
     bool align_acpc(float reso);
     void crop(tipl::vector<3,int> range_min,tipl::vector<3,int> range_max);
