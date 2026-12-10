@@ -1305,6 +1305,8 @@ bool src_data::command(std::vector<std::string> cmds)
         if(!space.load_from_file(param))
             return error_msg = space.error_msg,false;
         auto models = fit_shells(space);
+        if(models.empty())
+            return error_msg = space.error_msg,false;
         return align_acpc(space.voxel.vs[0],&space,&models) && log_step();
     }
     // correct for b-table orientation
