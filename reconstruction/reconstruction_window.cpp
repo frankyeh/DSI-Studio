@@ -729,15 +729,13 @@ bool reconstruction_window::command(std::vector<std::string> cmds,command_source
     }
     if(cmd == "save_src" && source == command_source::User) // the displayed mask is reviewed by the user
         handle->apply_mask = true;
-    if(((cmd == "partial_fov" || cmd == "set_voxel_size") && param.empty()) || (cmd == "convert_btable" && param == "scheme"))
+    if((cmd == "partial_fov" || cmd == "set_voxel_size") && param.empty())
     {
         bool ok;
         const auto& vs = handle->voxel.vs;
         param = QInputDialog::getText(this,QApplication::applicationName(),
-                    cmd == "partial_fov" ? "MNI coordinate range (minx miny minz maxx maxy maxz)" : cmd == "set_voxel_size" ? "Voxel size in mm" :
-                    "b-value and fold (5f^2+1 directions) of each shell",QLineEdit::Normal,
-                    cmd == "partial_fov" ? QString("-36 -30 -20 36 30 24") : cmd == "set_voxel_size" ? QString("%1 %2 %3").arg(vs[0]).arg(vs[1]).arg(vs[2]) :
-                    QString("b1000o4,b2000o5,b3000o6"),&ok).toStdString();
+                    cmd == "partial_fov" ? "MNI coordinate range (minx miny minz maxx maxy maxz)" : "Voxel size in mm",QLineEdit::Normal,
+                    cmd == "partial_fov" ? QString("-36 -30 -20 36 30 24") : QString("%1 %2 %3").arg(vs[0]).arg(vs[1]).arg(vs[2]),&ok).toStdString();
         if(!ok)
             return fail("canceled");
     }
@@ -770,11 +768,11 @@ bool reconstruction_window::command(std::vector<std::string> cmds,command_source
     }
 
     if(((tipl::contains_case_insensitive(cmd,"open") || tipl::begins_with(cmd,"load_bv") ||
-        cmd == "add_other_image" || cmd == "convert_btable") && param.empty()) || (cmd == "regenerate_btable" && param == "src")) // "src": pick the reference SRC
+        cmd == "add_other_image") && param.empty()) || (cmd == "regenerate_btable" && param == "src")) // "src": pick the reference SRC
     {
         QString filename = tipl::qt::open_image_file(this,absolute_path,
             cmd == "add_other_image" ? "Images (*.nii *nii.gz);;All files (*)" :
-            cmd == "regenerate_btable" || cmd == "convert_btable" ? "SRC files (*.sz *src.gz);;All files (*)" :
+            cmd == "regenerate_btable" ? "SRC files (*.sz *src.gz);;All files (*)" :
             tipl::begins_with(cmd,"load_bv") ? "All files (*)" : "Mask files (*.nii *nii.gz *.hdr);;Text files (*.txt);;All files (*)");
         if(filename.isEmpty())
             return fail("canceled");

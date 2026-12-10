@@ -918,6 +918,7 @@ bool src_data::run_steps(const std::string& reg_file_name,const std::string& ref
     return true;
 }
 extern std::vector<std::filesystem::path> qa_template_list;
+static std::vector<tissue_model> fit_shells(src_data& src);
 bool src_data::command(std::vector<std::string> cmds)
 {
     cmds.resize(2);
@@ -1298,6 +1299,16 @@ bool src_data::command(std::vector<std::string> cmds)
             return false;
         return log_step();
     }
+    if(cmd == "convert_to_template") // param: the template SRC, its space and b-table taken in one spatial interpolation
+    {
+        src_data space;
+        if(!space.load_from_file(param))
+            return error_msg = space.error_msg,false;
+        auto models = fit_shells(space);
+        if(models.empty())
+            return error_msg = space.error_msg,false;
+        return align_acpc(space.voxel.vs[0],&space,&models) && log_step();
+    }
     // correct for b-table orientation
     if(cmd == "check_btable")
     {
@@ -1657,10 +1668,13 @@ void match_template_resolution(tipl::image<3>& VG,
                                tipl::vector<3>& VGvs,
                                tipl::image<3>& VF,
                                tipl::vector<3>& VFvs);
-bool src_data::align_acpc(float reso)
+// space: a SRC whose dwi sum is the template, the output taking its grid and voxel size (reso: its voxel size); otherwise the MNI template
+// at an isotropic reso; convert: also converted to the b-table of space with these target tissue models; one spatial interpolation of the dwi
+bool src_data::align_acpc(float reso,const src_data* space,const std::vector<tissue_model>* convert)
 {
     tipl::progress prog("align acpc",true);
-    std::string msg = " The diffusion MRI data were rotated to align with the AC-PC line";
+    std::string msg = space ? " The diffusion MRI data were rigidly aligned to " + space->file_name.filename().u8string() :
+                              " The diffusion MRI data were rotated to align with the AC-PC line";
     if(voxel.report.find(msg) != std::string::npos)
     {
         tipl::warning() << (error_msg = "image already aligned...skipping");
@@ -1674,7 +1688,9 @@ bool src_data::align_acpc(float reso)
     tipl::vector<3> Ivs,Jvs(reso,reso,reso);
 
     // prepare template images
-    if(!(tipl::io::gz_nifti(iso_template_list[voxel.template_id],std::ios::in) >> Ivs >> I) ||
+    if(space)
+        I = tipl::image<3>(space->dwi),Ivs = space->voxel.vs;
+    else if(!(tipl::io::gz_nifti(iso_template_list[voxel.template_id],std::ios::in) >> Ivs >> I) ||
        !(tipl::io::gz_nifti(qa_template_list[voxel.template_id],std::ios::in) >> Ivs >> I))
         return error_msg = "Failed to load/find MNI template.",false;
     if(reso < Ivs[0])
@@ -1710,8 +1726,9 @@ bool src_data::align_acpc(float reso)
         error_msg = "Failed to align subject data to template.";
         return false;
     }
-    tipl::shape<3> new_geo(I.width()*Ivs[0]/reso,I.height()*Ivs[1]/reso,I.depth()*Ivs[2]/reso);
-    auto T = tipl::transformation_matrix<float>(arg,new_geo,tipl::v(reso,reso,reso),J.shape(),Jvs);
+    tipl::shape<3> new_geo = space ? space->voxel.dim : tipl::shape<3>(I.width()*Ivs[0]/reso,I.height()*Ivs[1]/reso,I.depth()*Ivs[2]/reso);
+    tipl::vector<3> new_vs = space ? space->voxel.vs : tipl::v(reso,reso,reso);
+    auto T = tipl::transformation_matrix<float>(arg,new_geo,new_vs,J.shape(),Jvs);
 
     // handle non isotropic resolution
     if(reso != voxel.vs[0] || reso != voxel.vs[1] || reso != voxel.vs[2])
@@ -1722,7 +1739,19 @@ bool src_data::align_acpc(float reso)
         T2.sr[8] = double(reso/voxel.vs[2]);
         T.accumulate(T2);
     }
-    rotate(new_geo,tipl::v(reso,reso,reso),T);
+    if(convert) // the b-vectors of space turned to this frame, converted here, and turned back exactly by rotate
+    {
+        auto r = get_inv_rotation(voxel,T);
+        r.inv();
+        auto bvectors = space->src_bvectors;
+        for(auto& each : bvectors)
+            each.rotate(r);
+        if(!convert_b_table(space->src_bvalues,bvectors,*convert))
+            return false;
+    }
+    rotate(new_geo,new_vs,T);
+    if(space)
+        voxel.trans_to_mni = space->voxel.trans_to_mni;
     voxel.report += out.str();
     return true;
 }
@@ -3543,14 +3572,15 @@ bool dwi_average(const std::filesystem::path& out_name,const std::vector<std::fi
 // converts each source SRC to the acquisition of a set of target SRC (single or multishell), saved as <source>.matched.sz in out_dir
 // (empty: the source folder): targets outside the most common shell configuration or with outlying neighboring dwi correlation are
 // ignored (notes: the reason for each target, empty if used); the target b-table takes the b-vectors of the used target with the highest
-// correlation and each shell's anisotropic and isotropic attenuation averaged over the used targets; each source is resampled to that target's voxel size,
-// converted, and saved with that target's recorded b-values
-bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,
-                  const std::filesystem::path& out_dir,bool overwrite,std::vector<std::string>& notes,std::string& error_msg)
+// correlation and each shell's anisotropic and isotropic attenuation averaged over the used targets; each source is resampled to that
+// target's voxel size and converted (align: rigidly aligned to that target's space and converted in one spatial interpolation), and saved
+// with that target's recorded b-values; a scheme (e.g. b1000o4,b2000o5) replaces the targets, each source converted in its own space
+bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,const std::string& scheme,
+                  const std::filesystem::path& out_dir,bool overwrite,bool align,std::vector<std::string>& notes,std::string& error_msg)
 {
     notes.assign(targets.size(),std::string());
-    if(targets.empty() || sources.empty())
-        return error_msg = "please assign the target and source SRC files",false;
+    if((targets.empty() && scheme.empty()) || sources.empty())
+        return error_msg = "please assign the source SRC files and the target SRC files or a scheme",false;
     tipl::progress prog("b-table matching",true);
     auto acquisition = [](const src_data& src,bool geometry) // the dwi count per shell, and the image geometry of a source
     {
@@ -3567,59 +3597,59 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
         out << " and " << std::count(shell_id.begin(),shell_id.end(),-1) << " other volumes";
         return out.str();
     };
-    std::vector<std::string> config(targets.size());
-    std::vector<float> ndc(targets.size());
-    std::vector<std::vector<float> > recorded(targets.size());
-    std::vector<std::vector<tissue_model> > models(targets.size()); // the tissue model of each shell
-    std::vector<std::vector<tipl::vector<3,float> > > bvectors(targets.size());
-    std::vector<tipl::vector<3> > vs(targets.size());
-    for(size_t i = 0;prog(i,targets.size()+sources.size()) && i < targets.size();++i)
-    {
-        src_data target;
-        if(!target.load_from_file(targets[i]))
-            return error_msg = target.error_msg,false;
-        config[i] = acquisition(target,false);
-        ndc[i] = target.quality_control_neighboring_dwi_corr().second;
-        recorded[i] = target.src_bvalues;
-        if((models[i] = fit_shells(target)).empty())
-            notes[i] = target.error_msg;
-        bvectors[i].swap(target.src_bvectors);
-        vs[i] = target.voxel.vs;
-    }
-    if(prog.aborted())
-        return error_msg = "canceled",false;
-    auto common = *std::max_element(config.begin(),config.end(),[&](const auto& l,const auto& r)
-                  {return std::count(config.begin(),config.end(),l) < std::count(config.begin(),config.end(),r);});
-    std::vector<float> used_ndc;
-    for(size_t i = 0;i < targets.size();++i)
-        if(notes[i].empty() && config[i] != common)
-            notes[i] = config[i] + " (most targets: " + common + ")";
-        else if(notes[i].empty())
-            used_ndc.push_back(ndc[i]);
-    if(used_ndc.empty())
-        return error_msg = "no usable target SRC",false;
-    auto threshold = tipl::outlier_range(used_ndc.begin(),used_ndc.end()).first;
-    size_t leader = 0,n = 0;
     std::vector<tissue_model> avg;
-    for(size_t i = 0;i < targets.size();++i)
+    src_data space; // the leading target
+    if(scheme.empty())
     {
-        if(notes[i].empty() && ndc[i] < threshold)
-            notes[i] = "outlying neighboring DWI correlation " + std::to_string(ndc[i]);
-        if(!notes[i].empty())
+        std::vector<std::string> config(targets.size());
+        std::vector<float> ndc(targets.size());
+        std::vector<std::vector<tissue_model> > models(targets.size()); // the tissue model of each shell
+        for(size_t i = 0;prog(i,targets.size()+sources.size()) && i < targets.size();++i)
         {
-            tipl::warning() << "ignoring " << targets[i].filename().u8string() << ": " << notes[i];
-            continue;
+            src_data target;
+            if(!target.load_from_file(targets[i]))
+                return error_msg = target.error_msg,false;
+            config[i] = acquisition(target,false);
+            ndc[i] = target.quality_control_neighboring_dwi_corr().second;
+            if((models[i] = fit_shells(target)).empty())
+                notes[i] = target.error_msg;
         }
-        if(!n || ndc[i] > ndc[leader])
-            leader = i;
-        avg.resize(models[i].size());
-        for(size_t k = 0;k < avg.size();++k)
-            avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I;
-        ++n;
+        if(prog.aborted())
+            return error_msg = "canceled",false;
+        auto common = *std::max_element(config.begin(),config.end(),[&](const auto& l,const auto& r)
+                      {return std::count(config.begin(),config.end(),l) < std::count(config.begin(),config.end(),r);});
+        std::vector<float> used_ndc;
+        for(size_t i = 0;i < targets.size();++i)
+            if(notes[i].empty() && config[i] != common)
+                notes[i] = config[i] + " (most targets: " + common + ")";
+            else if(notes[i].empty())
+                used_ndc.push_back(ndc[i]);
+        if(used_ndc.empty())
+            return error_msg = "no usable target SRC",false;
+        auto threshold = tipl::outlier_range(used_ndc.begin(),used_ndc.end()).first;
+        size_t leader = 0,n = 0;
+        for(size_t i = 0;i < targets.size();++i)
+        {
+            if(notes[i].empty() && ndc[i] < threshold)
+                notes[i] = "outlying neighboring DWI correlation " + std::to_string(ndc[i]);
+            if(!notes[i].empty())
+            {
+                tipl::warning() << "ignoring " << targets[i].filename().u8string() << ": " << notes[i];
+                continue;
+            }
+            if(!n || ndc[i] > ndc[leader])
+                leader = i;
+            avg.resize(models[i].size());
+            for(size_t k = 0;k < avg.size();++k)
+                avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I;
+            ++n;
+        }
+        tipl::out() << "the target b-table takes the b-vectors of " << targets[leader].filename().u8string() << " and the attenuation of " << n << " targets";
+        for(auto& each : avg)
+            each.u_A /= float(n),each.u_I /= float(n);
+        if(!space.load_from_file(targets[leader]))
+            return error_msg = space.error_msg,false;
     }
-    tipl::out() << "the target b-table takes the b-vectors of " << targets[leader].filename().u8string() << " and the attenuation of " << n << " targets";
-    for(auto& each : avg)
-        each.u_A /= float(n),each.u_I /= float(n);
 
     std::string first; // the acquisition of the first source
     for(size_t i = 0;prog(targets.size()+i,targets.size()+sources.size()) && i < sources.size();++i)
@@ -3639,8 +3669,11 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
             first = a;
         if(a != first)
             return error_msg = sources[i].filename().u8string() + " has " + a + ", unlike the first source with " + first,false;
-        source.resample(vs[leader]);
-        if(!source.convert_b_table(recorded[leader],bvectors[leader],avg) || !source.save_to_file(out_name))
+        if(scheme.empty() && !align)
+            source.resample(space.voxel.vs);
+        if(!(!scheme.empty() ? source.convert_b_table(scheme) :
+             align ? source.align_acpc(space.voxel.vs[0],&space,&avg) :
+                     source.convert_b_table(space.src_bvalues,space.src_bvectors,avg)) || !source.save_to_file(out_name))
             return error_msg = sources[i].filename().u8string() + ": " + source.error_msg,false;
     }
     return !prog.aborted() || (error_msg = "canceled",false);

@@ -3099,6 +3099,26 @@ Processing</string>
                  </property>
                 </widget>
                </item>
+               <item row="3" column="0">
+                <widget class="QCheckBox" name="match_align">
+                 <property name="toolTip">
+                  <string>Rigidly align each source to the space of the leading target (its grid and voxel size) instead of resampling to its voxel size only</string>
+                 </property>
+                 <property name="text">
+                  <string>Align to the target space</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="4" column="0">
+                <widget class="QLineEdit" name="match_scheme">
+                 <property name="toolTip">
+                  <string>The b-value and fold (5f^2+1 directions) of each shell, used instead of the targets: each source keeps its own attenuation and space</string>
+                 </property>
+                 <property name="placeholderText">
+                  <string>or a scheme instead of targets, e.g. b1000o4,b2000o5,b3000o6</string>
+                 </property>
+                </widget>
+               </item>
                <item row="2" column="1" colspan="2">
                 <widget class="QPushButton" name="match_run">
                  <property name="text">

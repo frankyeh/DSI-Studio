@@ -222,7 +222,7 @@ public:
     void smoothing(void);
     bool scheme_balance(const std::string& scheme);
     bool correct_signal_drift(void);
-    bool align_acpc(float reso);
+    bool align_acpc(float reso,const src_data* space = nullptr,const std::vector<tissue_model>* convert = nullptr);
     void crop(tipl::vector<3,int> range_min,tipl::vector<3,int> range_max);
     void trim(size_t border = 0);
 public:

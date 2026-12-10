@@ -133,8 +133,8 @@ void checkForVersionSpecificBugs(const QString& bugListText)
 
 
 extern std::vector<std::filesystem::path> fib_template_list;
-bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,
-                  const std::filesystem::path& out_dir,bool overwrite,std::vector<std::string>& notes,std::string& error_msg);
+bool match_btable(const std::vector<std::filesystem::path>& targets,const std::vector<std::filesystem::path>& sources,const std::string& scheme,
+                  const std::filesystem::path& out_dir,bool overwrite,bool align,std::vector<std::string>& notes,std::string& error_msg);
 std::vector<tracking_window*> tracking_windows;
 // AI tutor: points at a live control the user clicks; never clicks, triggers, or runs a command itself
 // gesture -> its stroke in fractions of the control and its label; one point: the cursor glides in and acts there;
@@ -465,8 +465,8 @@ MainWindow::MainWindow(QWidget *parent) :
         };
         std::string error_msg;
         std::vector<std::string> notes;
-        bool result = match_btable(files(ui->match_target_list),files(ui->match_source_list),tipl::qt::to_path(ui->match_output->text()),
-                                   ui->match_overwrite->isChecked(),notes,error_msg);
+        bool result = match_btable(files(ui->match_target_list),files(ui->match_source_list),ui->match_scheme->text().trimmed().toStdString(),
+                                   tipl::qt::to_path(ui->match_output->text()),ui->match_overwrite->isChecked(),ui->match_align->isChecked(),notes,error_msg);
         for(size_t i = 0;i < notes.size();++i) // an ignored target is struck out with its reason after the file name
         {
             auto* item = ui->match_target_list->item(int(i));
