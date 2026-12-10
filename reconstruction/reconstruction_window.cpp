@@ -181,7 +181,7 @@ reconstruction_window::reconstruction_window(QStringList filenames_,QWidget *par
 
 
     pills = {{ui->q1_yes,ui->q1_no},{ui->q2_yes,ui->q2_no},{ui->q3_yes,ui->q3_no},
-             {ui->q4_yes,ui->q4_no},{ui->q5_yes,ui->q5_no},{ui->q6_yes,ui->q6_no},{ui->q7_yes,ui->q7_no},{ui->q8_yes,ui->q8_no},{ui->q9_yes,ui->q9_no}};
+             {ui->q4_yes,ui->q4_no},{ui->q5_yes,ui->q5_no},{ui->q6_yes,ui->q6_no},{ui->q7_yes,ui->q7_no},{ui->q9_yes,ui->q9_no}};
     preproc = {{ui->btn_Run_FSL_Topup,"topup_eddy","applytopup",0,6,1},
                {ui->btn_TOPUP_shell,"topup","applytopup",0,6,2},
                {ui->btn_TOPUP_only,"topup","applytopup",1,-1,0},
@@ -190,8 +190,7 @@ reconstruction_window::reconstruction_window(QStringList filenames_,QWidget *par
                {ui->btn_T1w_Distortion_Correction,"correct_by_t1w","inverted b0",2,3,1},
                {ui->btn_Motion_DSI,"motion_correction","Motion correction",3,2,1},
                {ui->btn_T1w_DSI,"correct_by_t1w","inverted b0",3,3,1},
-               {ui->btn_Signal_Drift,"correct_signal_drift","signal drift was corrected",-1,8,1},
-               {ui->btn_Scheme_Balance,"scheme_balance","sampling scheme was balanced",-1,7,1},
+               {ui->btn_Signal_Drift,"correct_signal_drift","signal drift was corrected",-1,7,1},
                {ui->btn_Correct_Bias_Field,"bias_field_correction","bias field",-1,4,2},
                {ui->btn_Resample,"resample","isotropic resolution",-1,5,1}};
     for(const auto& each : pills)
@@ -238,7 +237,7 @@ reconstruction_window::reconstruction_window(QStringList filenames_,QWidget *par
     }
     auto show_advanced = [this](bool on) // the optional steps, hidden and not run by default
     {
-        for(auto* each : std::initializer_list<QWidget*>{ui->q4_box,ui->btn_T1w_Distortion_Correction,ui->btn_T1w_DSI,ui->q9_box,ui->btn_Signal_Drift,ui->q8_box,ui->btn_Scheme_Balance})
+        for(auto* each : std::initializer_list<QWidget*>{ui->q4_box,ui->btn_T1w_Distortion_Correction,ui->btn_T1w_DSI,ui->q9_box,ui->btn_Signal_Drift})
             each->setVisible(on);
         ui->preproc_flow->update();
     };
@@ -295,21 +294,20 @@ void reconstruction_window::update_dimension(void)
 void reconstruction_window::update_preproc(void)
 {
     auto done = [this](const char* text){return tipl::contains(handle->voxel.report,text);}; // the report records the applied steps
-    int a[9]; // 1: yes, 2: no
-    for(size_t i = 0;i < 9;++i)
+    int a[8]; // 1: yes, 2: no
+    for(size_t i = 0;i < 8;++i)
         a[i] = pills[i].first->isChecked() ? 1 : 2;
     path = (a[0]-1)*2+a[1]-1;
     const auto& vs = handle->voxel.vs;
     bool distortion_done = done("applytopup") || done("inverted b0");
-    bool enabled[9] = {!distortion_done,true,
+    bool enabled[8] = {!distortion_done,true,
                        !done("Motion correction") && !done("using FSL eddy") && path % 2,
                        !distortion_done && path >= 2,
                        !done("bias field"),
                        std::abs(vs[0]-vs[1]) > 0.01f || std::abs(vs[1]-vs[2]) > 0.01f, // not yet isotropic (by the voxel size, not the record)
                        a[1] == 1 && !done("using FSL eddy"), // FSL eddy needs shells
-                       a[1] == 1 && !done("sampling scheme was balanced"), // scheme balance resamples shells
                        a[1] == 1 && !done("signal drift was corrected")}; // drift is normalized within shells
-    for(size_t i = 0;i < 9;++i)
+    for(size_t i = 0;i < 8;++i)
         pills[i].first->parentWidget()->setEnabled(enabled[i]);
     ui->btn_Run_FSL_Topup->setVisible(a[6] == 1); // topup/eddy or topup alone, by the eddy question
     ui->btn_TOPUP_shell->setVisible(a[6] == 2);
@@ -627,6 +625,7 @@ bool reconstruction_window::command(std::vector<std::string> cmds,command_source
                     settings.setValue("rec_gqi_sampling",handle->voxel.param[0]);
                 }
 
+                handle->voxel.qsdr_dwi_scheme = ui->qsdr_dwi_scheme->text().trimmed().toStdString();
                 handle->voxel.other_output.clear();
                 for(auto each : outputs)
                     if(each->isChecked() && !each->isHidden()) // e.g. dwi only shows for qsdr
@@ -730,13 +729,15 @@ bool reconstruction_window::command(std::vector<std::string> cmds,command_source
     }
     if(cmd == "save_src" && source == command_source::User) // the displayed mask is reviewed by the user
         handle->apply_mask = true;
-    if((cmd == "partial_fov" || cmd == "set_voxel_size") && param.empty())
+    if(((cmd == "partial_fov" || cmd == "set_voxel_size") && param.empty()) || (cmd == "convert_btable" && param == "scheme"))
     {
         bool ok;
         const auto& vs = handle->voxel.vs;
         param = QInputDialog::getText(this,QApplication::applicationName(),
-                    cmd == "partial_fov" ? "MNI coordinate range (minx miny minz maxx maxy maxz)" : "Voxel size in mm",QLineEdit::Normal,
-                    cmd == "partial_fov" ? QString("-36 -30 -20 36 30 24") : QString("%1 %2 %3").arg(vs[0]).arg(vs[1]).arg(vs[2]),&ok).toStdString();
+                    cmd == "partial_fov" ? "MNI coordinate range (minx miny minz maxx maxy maxz)" : cmd == "set_voxel_size" ? "Voxel size in mm" :
+                    "b-value and fold (5f^2+1 directions) of each shell",QLineEdit::Normal,
+                    cmd == "partial_fov" ? QString("-36 -30 -20 36 30 24") : cmd == "set_voxel_size" ? QString("%1 %2 %3").arg(vs[0]).arg(vs[1]).arg(vs[2]) :
+                    QString("b1000o4,b2000o5,b3000o6"),&ok).toStdString();
         if(!ok)
             return fail("canceled");
     }
@@ -859,6 +860,7 @@ void reconstruction_window::update_method_card(void)
     ui->high_accuracy->setVisible(odf);
     ui->output_odf->setVisible(odf);
     ui->output_dwi->setVisible(qsdr);
+    ui->qsdr_dwi_scheme->setVisible(qsdr);
     ui->qsdr_options->setVisible(more && qsdr);
     ui->metrics_group->setVisible(more);
     ui->ODF_metrics->setVisible(odf);
