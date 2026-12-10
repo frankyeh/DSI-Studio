@@ -124,6 +124,7 @@ public://used in GQI
     float odf_at(const VoxelData& data,tipl::vector<3,float> u) const; // the gqi odf at direction u
 public://used in GQI
     std::vector<unsigned int> shell;
+    std::string qsdr_dwi_scheme; // --qsdr_dwi_scheme, e.g. o4,o5,o6: the fold of each shell (ascending b) in the exported dwi
 public:// manual alignment used in QSDR
     bool manual_alignment = false;
     tipl::affine_param<float> qsdr_arg;
