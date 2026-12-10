@@ -171,6 +171,24 @@ public:
     }
 };
 class BalanceScheme : public BaseProcess{
+public:
+    // the fold (5f^2+1 directions) of each shell in ascending b, e.g. "o3,o4", or with b also its b-value, e.g. "b1000o3,b2000o4"; false if malformed
+    static bool parse_scheme(const std::string& scheme,std::vector<unsigned short>& fold,std::vector<float>* b = nullptr)
+    {
+        for(const auto& each : tipl::split(scheme,','))
+        {
+            float bv = 0.0f;
+            unsigned short f = 0;
+            if(b ? std::sscanf(each.c_str(),"b%fo%hu",&bv,&f) != 2 : std::sscanf(each.c_str(),"o%hu",&f) != 1)
+                return false;
+            fold.push_back(f);
+            if(b)
+                b->push_back(bv);
+        }
+        return !fold.empty();
+    }
+    std::vector<unsigned short> fold; // the fold of each shell (scheme_balance, --qsdr_dwi_scheme); empty: by b-value
+private:
     std::vector<float> scale; // the gqi weight of each balanced signal
     std::vector<unsigned int> shell,new_shell; // where each shell starts in the native and balanced b-table, ending with the dwi count
 public:
@@ -183,12 +201,16 @@ public:
         return voxel.shell.size() < 5; // shell schemes, including those already balanced by scheme_balance
     }
     // balances the voxel b-table and gets the gqi scale of the balanced signals; a b-table whose every shell already has the balanced
-    // direction count (e.g. from scheme_balance) is kept; only the voxel copy of the b-table changes: the src b-table and dwi are untouched
+    // direction count is kept; only the voxel copy of the b-table changes: the src b-table and dwi are untouched
     virtual void init(Voxel& voxel)
     {
         unsigned int old_q_count = uint32_t(voxel.dwi_data.size());
         if(voxel.qsdr && voxel.needs("dwi") && !voxel.shell.empty())
+        {
             src_bvectors = voxel.bvectors;
+            if(!voxel.qsdr_dwi_scheme.empty()) // checked by src_data::reconstruction
+                parse_scheme(voxel.qsdr_dwi_scheme,fold);
+        }
         shell = voxel.shell;
         shell.push_back(old_q_count);
         new_shell.clear();
@@ -205,7 +227,7 @@ public:
             unsigned int from = shell[k],to = shell[k+1];
             new_shell.push_back(uint32_t(new_bvalues.size()));
             float b = tipl::mean(voxel.bvalues.begin()+from,voxel.bvalues.begin()+to); // the shell b-value sets the balanced direction count
-            tessellated_icosahedron new_dir(b > 2500.0f ? 6 : b > 1500.0f ? 5 : b > 500.0f ? 4 : 3); // 181, 126, 81, or 46 directions
+            tessellated_icosahedron new_dir(k < fold.size() ? fold[k] : b > 2500.0f ? 6 : b > 1500.0f ? 5 : b > 500.0f ? 4 : 3); // by default 181, 126, 81, or 46 directions
             balanced = balanced && to-from == new_dir.half_vertices_count;
             for(unsigned int i = 0;i < new_dir.half_vertices_count;++i)
             {
@@ -217,8 +239,8 @@ public:
             }
         }
         new_shell.push_back(uint32_t(new_bvalues.size()));
-        if(balanced) // the shells keep their positions, so new_shell equals shell
-            trans.clear();
+        if(balanced) // the shells keep their positions
+            trans.clear(),new_shell = shell;
         else
         {
             voxel.bvalues.swap(new_bvalues);
