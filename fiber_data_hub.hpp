@@ -233,7 +233,7 @@ class FiberDataHub : public QMainWindow
     QString cur_repo,cur_tag,welcome_md,pending_fdh_uri;
     bool fetch_github = false,fdh_uri_busy = false,filter_active = false;
     std::set<QString> saved_expanded_repos;
-    std::map<QString,QString> notes,dates;
+    std::map<QString,QString> notes,dates,readmes;
     std::map<QString,QJsonArray> tags,assets;
     bool initialize(void);
     const hub_source_info& current_source(void) const;
@@ -256,6 +256,7 @@ class FiberDataHub : public QMainWindow
     void clear_file_view(void);
     void apply_tree_filter(const QString& text);
     void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,std::function<bool(const QByteArray&)> accept);
+    void show_node_readme(const QString& id,const QString& fallback);
     void finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err);
     void loadTags(QUrl,QString,bool,QJsonArray,int);
     void loadFiles(void);

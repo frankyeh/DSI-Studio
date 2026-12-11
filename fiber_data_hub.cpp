@@ -402,6 +402,39 @@ void FiberDataHub::get_first(QStringList urls,std::function<void(QByteArray,QStr
     });
 }
 
+// shows the README of a repository (owner/name) or an account (no '/'), fetched once per session; fallback until it arrives or if none
+void FiberDataHub::show_node_readme(const QString& id,const QString& fallback)
+{
+    QString key = cache_key(id);
+    auto it = readmes.find(key);
+    ui->github_note->setMarkdown(it == readmes.end() || it->second.isEmpty() ? fallback : it->second);
+    if(it != readmes.end())
+        return;
+    const auto& src = current_source();
+    bool account = !id.contains('/');
+    QString raw = "https://raw.githubusercontent.com/"+id;
+    QStringList urls;
+    if(id.contains("restricted"))
+        urls << github_api_base()+"/repos/"+id+(account ? "/.github/contents/profile/README.md" : "/readme");
+    else if(src.type == "flat_http")
+        urls << src.base+"/"+id+"/README.md";
+    else if(src.type == "github_releases")
+        urls = account ? QStringList{raw+"/.github/HEAD/profile/README.md",raw+"/"+id+"/HEAD/README.md"} : QStringList{raw+"/HEAD/README.md"};
+    if(urls.isEmpty())
+        return;
+    get_first(urls,[this,key](QByteArray data,QString err)
+    {
+        auto obj = QJsonDocument::fromJson(data).object(); // the github api wraps the file in base64 "content"
+        QString md = !err.isEmpty() ? QString() : obj.contains("content") ?
+                     QString::fromUtf8(QByteArray::fromBase64(obj.value("content").toString().toUtf8())) : QString::fromUtf8(data);
+        readmes[key] = md;
+        auto* cur = ui->github_tree->currentItem();
+        if(cur && cur_tag.isEmpty() && !md.isEmpty() &&
+           cache_key(cur->data(0,cur->data(0,RoleItemType).toInt() == ItemRepo ? RoleRepoId : RoleAccountId).toString()) == key)
+            ui->github_note->setMarkdown(md);
+    },[](const QByteArray& d){return !d.trimmed().isEmpty();});
+}
+
 void FiberDataHub::finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err)
 {
     ui->load_tags->setEnabled(true);
@@ -962,6 +995,7 @@ void FiberDataHub::reload_repo(const QString& repo)
     bool is_restricted = repo.contains("restricted");
     tags[key] = QJsonArray();
     dates[key] = QString();
+    readmes.erase(key);
     {
         QSignalBlocker block(ui->github_tree);
         qDeleteAll(repo_items[repo]->takeChildren());
@@ -1247,9 +1281,9 @@ void FiberDataHub::on_github_tree_currentItemChanged(QTreeWidgetItem* current,QT
         if(!rnote.isEmpty())
             md << ("Scope: " + rnote);
         md << "\nExpand this repository in the left tree to browse datasets, or click **Sync** to refresh.";
-        ui->github_note->setMarkdown(md.join("\n\n"));
-        ui->github_release_note->setCurrentIndex(0);
         populate_repo_children(cur_repo,true); // also shows its sync date
+        show_node_readme(cur_repo,md.join("\n\n"));
+        ui->github_release_note->setCurrentIndex(0);
         on_github_release_files_itemSelectionChanged();
         return;
     }
@@ -1272,7 +1306,7 @@ void FiberDataHub::on_github_tree_currentItemChanged(QTreeWidgetItem* current,QT
         }
         if(!repos_md.isEmpty())
             md << ("### Repositories\n" + repos_md.join("\n"));
-        ui->github_note->setMarkdown(md.isEmpty() ? welcome_md : md.join("\n\n"));
+        show_node_readme(acct,md.isEmpty() ? welcome_md : md.join("\n\n"));
         ui->github_release_note->setCurrentIndex(0);
         ui->tag_date->clear();
         on_github_release_files_itemSelectionChanged();
