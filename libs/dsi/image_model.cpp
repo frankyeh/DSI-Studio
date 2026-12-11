@@ -1729,8 +1729,7 @@ bool src_data::align_acpc(float reso,const src_data* space,const std::vector<tis
         tipl::rotation_scaling_affine_matrix(arg.rotation,arg.scaling,arg.affine,M,tipl::vdim<3>());
         tipl::rotation_matrix(arg.rotation,R,tipl::vdim<3>());
         tipl::mat::transpose(R,tipl::dim<3,3>());
-        tipl::vector<3> t(arg.translocation);
-        t.rotate(M).rotate(R);
+        auto t = tipl::vector<3>(arg.translocation).rotate(M).rotate(R);
         std::copy(t.begin(),t.end(),arg.translocation);
         std::fill_n(arg.scaling,3,1.0f);
         std::fill_n(arg.affine,3,0.0f);
