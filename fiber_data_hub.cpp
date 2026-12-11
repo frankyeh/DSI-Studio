@@ -211,7 +211,7 @@ void FiberDataHub::list_restricted_repos(void)
         {
             bool added = false;
             for(const auto& each : QJsonDocument::fromJson(reply->readAll()).array())
-                if(auto repo = each.toObject().value("full_name").toString();!repo.isEmpty() && !repo_items.count(repo))
+                if(auto repo = each.toObject().value("full_name").toString();!repo.isEmpty() && !repo.contains("/.") && !repo_items.count(repo))
                 {
                     account_meta["data-restricted"] = {"Restricted","Access-controlled repositories requiring registration token",999};
                     add_repo_item(repo,repo,int(repo_list.size())); // name contains "restricted", so files are fetched with token
