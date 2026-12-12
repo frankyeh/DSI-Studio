@@ -436,6 +436,16 @@ QFrame#run_bar QPushButton#change_fib_output { color: #202124; background-color:
                      </property>
                     </widget>
                    </item>
+                   <item>
+                    <widget class="QPushButton" name="from_bam">
+                     <property name="toolTip">
+                      <string>run mask_from_bam</string>
+                     </property>
+                     <property name="text">
+                      <string>BAM</string>
+                     </property>
+                    </widget>
+                   </item>
                    
                    
                   </layout>
