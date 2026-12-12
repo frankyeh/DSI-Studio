@@ -1142,10 +1142,15 @@ bool src_data::command(std::vector<std::string> cmds)
             tipl::morphology::dilation(voxel.mask);
         return log_step();
     }
-    if(cmd == "mask_from_unet" || cmd == "mask_from_bam")
+    if(cmd == "mask_from_unet")
     {
-        if(!(cmd == "mask_from_unet" ? mask_from_unet() : mask_from_bam()))
+        if(!mask_from_unet())
             return false;
+        return log_step();
+    }
+    if(cmd == "mask_default")
+    {
+        update_mask();
         return log_step();
     }
     if(cmd == "mask_defragment")

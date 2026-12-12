@@ -243,6 +243,11 @@ reconstruction_window::reconstruction_window(QStringList filenames_,QWidget *par
     };
     connect(ui->preproc_advanced,&QPushButton::toggled,this,show_advanced);
     show_advanced(false);
+    for(auto* each : std::initializer_list<QWidget*>{ui->from_template,ui->from_unet}) // template and U-Net masks under the mask Advanced...
+    {
+        connect(ui->mask_advanced,&QPushButton::toggled,each,&QWidget::setVisible);
+        each->hide();
+    }
     ui->preproc_flow->installEventFilter(this);
     update_preproc();
 

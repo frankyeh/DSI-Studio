@@ -397,6 +397,26 @@ QFrame#run_bar QPushButton#change_fib_output { color: #202124; background-color:
                  <item>
                   <layout class="QHBoxLayout" name="mask_source_row">
                    <item>
+                    <widget class="QPushButton" name="default_mask">
+                     <property name="toolTip">
+                      <string>run mask_default</string>
+                     </property>
+                     <property name="text">
+                      <string>Default Mask</string>
+                     </property>
+                     <property name="icon">
+                      <iconset resource="../icons.qrc">
+                       <normaloff>:/icons/icons/skull_strip.svg</normaloff>:/icons/icons/skull_strip.svg</iconset>
+                     </property>
+                     <property name="iconSize">
+                      <size>
+                       <width>16</width>
+                       <height>16</height>
+                      </size>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
                     <widget class="QPushButton" name="from_template">
                      <property name="toolTip">
                       <string>run mask_from_template</string>
@@ -433,6 +453,23 @@ QFrame#run_bar QPushButton#change_fib_output { color: #202124; background-color:
                        <width>16</width>
                        <height>16</height>
                       </size>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <spacer name="mask_source_spacer">
+                     <property name="orientation">
+                      <enum>Qt::Horizontal</enum>
+                     </property>
+                    </spacer>
+                   </item>
+                   <item>
+                    <widget class="QPushButton" name="mask_advanced">
+                     <property name="text">
+                      <string>Advanced...</string>
+                     </property>
+                     <property name="checkable">
+                      <bool>true</bool>
                      </property>
                     </widget>
                    </item>
