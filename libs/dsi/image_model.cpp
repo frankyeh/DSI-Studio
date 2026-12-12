@@ -109,6 +109,8 @@ void src_data::update_mask(void)
         tipl::morphology::fill_holes_by_slice(voxel.mask);
         tipl::morphology::defragment(voxel.mask);
         ++p;
+        if(!mask_from_bam()) // the Otsu mask is kept without a b0 or shell
+            tipl::warning() << error_msg << "; using the DWI-sum mask";
         return true;
     });
 }
@@ -1965,7 +1967,7 @@ bool src_data::correct_bias_field(void)
         return tipl::warning() << "bias field correction has been previously applied",false;
     if(src_dwi_data.empty() || dwi.empty())
         return error_msg = "no dwi data",false;
-    // only an Otsu mask is regenerated after correction; U-Net, template, or user masks are kept
+    // only a default (BAM or Otsu) mask is regenerated after correction; U-Net, template, or user masks are kept
     auto mask = voxel.mask;
     update_mask();
     bool otsu_mask = std::equal(mask.begin(),mask.end(),voxel.mask.begin());
