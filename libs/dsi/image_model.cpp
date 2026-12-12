@@ -3201,20 +3201,19 @@ bool src_data::mask_from_bam(void)
     for(size_t i = 1;i < b0.size();++i)
         b0[0] += b0[i];
     b0[0] /= float(b0.size());
+
+    // 1/b0 capped as in the fit over the mask (over the whole image, the dark background would raise the cap)
+    std::vector<float> S0_mask;
+    for(auto j : tipl::get_sparse_index(voxel.mask))
+        S0_mask.push_back(b0[0][j]);
+    float cap = tipl::max_value(get_outlier_limited_iso(S0_mask.data(),S0_mask.size()));
+    tipl::image<3> w(voxel.dim);
+    for(size_t j = 0;j < w.size();++j)
+        if(b0[0][j] > 0.0f)
+            w[j] = std::min(1.0f/b0[0][j],cap);
+
     std::vector<size_t> all(voxel.dim.size());
     std::iota(all.begin(),all.end(),size_t(0));
-    std::vector<float> S0(b0[0].begin(),b0[0].end()),w(S0.size(),0.0f);
-    {
-        // 1/b0 capped as in the fit over the mask (over the whole image, the dark background would raise the cap)
-        auto vox = tipl::get_sparse_index(voxel.mask);
-        std::vector<float> S0_mask(vox.size());
-        for(size_t j = 0;j < vox.size();++j)
-            S0_mask[j] = S0[vox[j]];
-        float cap = tipl::max_value(get_outlier_limited_iso(S0_mask.data(),S0_mask.size()));
-        for(size_t j = 0;j < S0.size();++j)
-            if(S0[j] > 0.0f)
-                w[j] = std::min(1.0f/S0[j],cap);
-    }
     tipl::image<3> tissue(voxel.dim);
     for(const auto& vols : shells)
     {
@@ -3226,11 +3225,11 @@ bool src_data::mask_from_bam(void)
         tipl::par_for(all.size(),[&](size_t j)
         {
             float fA,fI,fW,fVoid;
-            t.unmix(m[j],s2[j],S0[j],w[j],fA,fI,fW,fVoid);
-            tissue[j] += (1.0f-fVoid)/float(shells.size());
+            t.unmix(m[j],s2[j],b0[0][j],w[j],fA,fI,fW,fVoid);
+            tissue[j] += 1.0f-fVoid;
         });
     }
-    voxel.mask = tissue > 0.5f;
+    voxel.mask = tissue > 0.5f*float(shells.size());
     tipl::morphology::smoothing(voxel.mask);
     tipl::morphology::defragment(voxel.mask);
     tipl::morphology::fill_holes_by_slice(voxel.mask);
