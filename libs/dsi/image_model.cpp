@@ -1140,9 +1140,9 @@ bool src_data::command(std::vector<std::string> cmds)
             tipl::morphology::dilation(voxel.mask);
         return log_step();
     }
-    if(cmd == "mask_from_unet")
+    if(cmd == "mask_from_unet" || cmd == "mask_from_bam")
     {
-        if(!mask_from_unet())
+        if(!(cmd == "mask_from_unet" ? mask_from_unet() : mask_from_bam()))
             return false;
         return log_step();
     }
@@ -3183,6 +3183,57 @@ static std::vector<tissue_model> fit_shells(src_data& src)
     if(t.empty())
         src.error_msg = "no DWI with b-value >= 500";
     return t;
+}
+// the voxels whose anisotropic, isotropic, and free-water fractions (BAM) sum above one half, averaged over the shells (DSI: the two
+// highest-b shell groups), each shell fitted over the current mask and unmixed over the whole image
+bool src_data::mask_from_bam(void)
+{
+    tipl::progress prog("generate mask from BAM");
+    std::vector<int> shell_id;
+    std::vector<float> shell_b;
+    std::vector<std::vector<size_t> > shells;
+    group_shells(src_bvalues,false,shell_id,shell_b,shells);
+    if(is_dsi(src_bvalues) && shells.size() > 2)
+        shells.erase(shells.begin(),shells.end()-2);
+    std::vector<tipl::image<3> > b0;
+    if(shells.empty() || !read_b0(b0))
+        return error_msg = "BAM needs a b0 and DWI with b-value >= 500",false;
+    for(size_t i = 1;i < b0.size();++i)
+        b0[0] += b0[i];
+    b0[0] /= float(b0.size());
+    std::vector<size_t> all(voxel.dim.size());
+    std::iota(all.begin(),all.end(),size_t(0));
+    std::vector<float> S0(b0[0].begin(),b0[0].end()),w(S0.size(),0.0f);
+    {
+        // 1/b0 capped as in the fit over the mask (over the whole image, the dark background would raise the cap)
+        auto vox = tipl::get_sparse_index(voxel.mask);
+        std::vector<float> S0_mask(vox.size());
+        for(size_t j = 0;j < vox.size();++j)
+            S0_mask[j] = S0[vox[j]];
+        float cap = tipl::max_value(get_outlier_limited_iso(S0_mask.data(),S0_mask.size()));
+        for(size_t j = 0;j < S0.size();++j)
+            if(S0[j] > 0.0f)
+                w[j] = std::min(1.0f/S0[j],cap);
+    }
+    tipl::image<3> tissue(voxel.dim);
+    for(const auto& vols : shells)
+    {
+        tissue_model t;
+        std::vector<float> m,s2;
+        if(!t.fit(*this,vols))
+            return error_msg = "the tissue model needs a b0, at least two dwi per shell, and DWI signals below the b0",false;
+        shell_moments(src_dwi_data,vols,all,std::vector<float>(vols.size(),1.0f),m,s2);
+        tipl::par_for(all.size(),[&](size_t j)
+        {
+            float fA,fI,fW,fVoid;
+            t.unmix(m[j],s2[j],S0[j],w[j],fA,fI,fW,fVoid);
+            tissue[j] += (1.0f-fVoid)/float(shells.size());
+        });
+    }
+    voxel.mask = tissue > 0.5f;
+    tipl::morphology::defragment(voxel.mask);
+    tipl::morphology::fill_holes_by_slice(voxel.mask);
+    return true;
 }
 // a preprocessing step for shell data, before scheme balance: within each shell (and the b0s), three passes divide each volume by its
 // gain gamma_k, its mean over the isotropic core (tissue_model) relative to the mean of all volumes there, the core recomputed from
