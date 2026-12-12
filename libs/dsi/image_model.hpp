@@ -186,6 +186,7 @@ public:
     bool warp_to_template(tipl::reg::mm_reg<tipl::out>& r);
     bool mask_from_unet(tipl::image<3> b0 = tipl::image<3>());
     bool mask_from_template(void);
+    bool mask_from_bam(void);
     bool check_b_table(bool use_template = true);
     bool load_intro(const std::filesystem::path& file_name);
 public:
