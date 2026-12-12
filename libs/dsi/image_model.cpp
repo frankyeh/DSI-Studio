@@ -3231,6 +3231,7 @@ bool src_data::mask_from_bam(void)
         });
     }
     voxel.mask = tissue > 0.5f;
+    tipl::morphology::smoothing(voxel.mask);
     tipl::morphology::defragment(voxel.mask);
     tipl::morphology::fill_holes_by_slice(voxel.mask);
     return true;
