@@ -118,13 +118,19 @@ int rec(tipl::program_option<tipl::out>& po)
                             return fail();
                     }
                     else
-                    {
-                        if(!(tipl::io::gz_nifti(po.get("mask"),std::ios::in) >> src.voxel.mask
-                              >>[](const std::string& e){tipl::error() << e;}))
-                            return 1;
-                        if(src.voxel.mask.shape() != src.voxel.dim)
-                            return tipl::error() << "The mask dimension is different. terminating...",1;
-                    }
+                        if(mask_file == "bam")
+                        {
+                            if(!src.command({"mask_default"}))
+                                return fail();
+                        }
+                        else
+                        {
+                            if(!(tipl::io::gz_nifti(po.get("mask"),std::ios::in) >> src.voxel.mask
+                                  >>[](const std::string& e){tipl::error() << e;}))
+                                return 1;
+                            if(src.voxel.mask.shape() != src.voxel.dim)
+                                return tipl::error() << "The mask dimension is different. terminating...",1;
+                        }
         }
 
         if(!tipl::contains(src.voxel.report,"bias field") &&
