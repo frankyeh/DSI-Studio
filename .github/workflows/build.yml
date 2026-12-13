@@ -47,6 +47,9 @@ on:
         required: false
         default: 'true'
 
+permissions:
+  contents: write
+
 jobs:
 
   linux-build:
@@ -92,7 +95,7 @@ jobs:
         zip -r dsi_studio_${{ matrix.os }}.zip dsi-studio
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release upload ${{ github.event.inputs.tag }} *.zip --clobber --repo frankyeh/DSI-Studio
 
@@ -163,7 +166,7 @@ jobs:
         zip -r dsi_studio_linux_universal_cuda.zip dsi-studio-linux-universal-cuda
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release upload ${{ github.event.inputs.tag }} \
           dsi_studio_linux_universal_cpu.zip \
@@ -238,7 +241,7 @@ jobs:
         zip -r dsi_studio_linux_universal_cuda_arm64.zip dsi-studio-linux-universal-cuda-arm64
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release upload ${{ github.event.inputs.tag }} \
           dsi_studio_linux_universal_cpu_arm64.zip \
@@ -304,7 +307,7 @@ jobs:
         zip -r dsi_studio_linux_universal_legacy_cpu.zip "$pkg"
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release upload ${{ github.event.inputs.tag }} dsi_studio_linux_universal_legacy_cpu.zip --clobber --repo frankyeh/DSI-Studio
 
@@ -363,7 +366,7 @@ jobs:
         zip -r dsi_studio_${{ matrix.os }}_arm64.zip dsi-studio
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         gh release upload ${{ github.event.inputs.tag }} *.zip --clobber --repo frankyeh/DSI-Studio
 
@@ -422,7 +425,7 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent dsi_studio.app dsi_studio_${{ matrix.name }}_qt6.zip
       - name: Create Release
         env:
-          GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload ${{ github.event.inputs.tag }} *.zip --clobber
 
   docker_build:
@@ -505,7 +508,7 @@ jobs:
       run: 7z a -tzip dsi_studio_win_cpu.zip dsi_studio_win
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: gh release upload ${{ github.event.inputs.tag }} dsi_studio_win_cpu.zip --clobber
 
   windows_build_cpu_debug:
@@ -566,7 +569,7 @@ jobs:
       run: 7z a -tzip dsi_studio_win_cpu_debug.zip dsi_studio_win_cpu_debug
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: gh release upload ${{ github.event.inputs.tag }} dsi_studio_win_cpu_debug.zip --clobber
 
   windows_build:
@@ -610,7 +613,7 @@ jobs:
       run: 7z a -tzip dsi_studio_win.zip dsi_studio_win
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: gh release upload ${{ github.event.inputs.tag }} dsi_studio_win.zip --clobber
 
   windows_build_arm64:
@@ -655,5 +658,5 @@ jobs:
       run: 7z a -tzip dsi_studio_win_arm64.zip dsi_studio_win_arm64
     - name: Create Release
       env:
-        GH_TOKEN: ${{ secrets.DSISTUDIO_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: gh release upload ${{ github.event.inputs.tag }} dsi_studio_win_arm64.zip --clobber
