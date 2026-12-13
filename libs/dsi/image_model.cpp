@@ -3488,7 +3488,8 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
     auto models = fit_shells(*this);
     if(models.empty())
         return false;
-    bool scale_intensity = !target.empty();
+    // intensity scaled to the target's anisotropic core b0 (a target SRC only, not a scheme)
+    float scale = target.empty() ? 1.0f : target[0].S0_ani/models[target[0].nearest(models)].S0_ani;
     if(target.empty())
         for(auto tb : target_shell_b)
         {
@@ -3532,18 +3533,18 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
         if(prog.aborted())
             return error_msg = "canceled",false;
     }
-    if(scale_intensity) // intensity scaled to the target's anisotropic core b0
+    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell";
+    if(scale != 1.0f && scale > 0.0f && std::isfinite(scale))
     {
-        float scale = target[0].S0_ani/models[target[0].nearest(models)].S0_ani;
-        if(scale > 0.0f && std::isfinite(scale))
-            for(auto& each : new_dwi)
-                each *= scale;
+        for(auto& each : new_dwi)
+            each *= scale;
+        voxel.report += " and scaling signal intensity to the target anisotropic core";
     }
+    voxel.report += ".";
     src_dwi_data.swap(new_dwi);
     src_bvalues.swap(bvalues);
     src_bvectors.swap(bvectors);
     update_dwi_sum();
-    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell and scaling signal intensity to the target anisotropic core.";
     return true;
 }
 // averages QSDR dwi exports (4D nifti with bval/bvec and an mni header) into one SRC: scans with outlying neighboring dwi correlation
