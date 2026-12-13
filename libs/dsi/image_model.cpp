@@ -3112,7 +3112,7 @@ void tissue_model::fit(const std::vector<float>& m_all,const std::vector<float>&
 // fits the shell vols of src over its mask, the attenuation from its mean b0 (false: fewer than two dwi, no b0, or no attenuation in a
 // core, e.g., a mislabeled b0); with target, out appends the shell converted to the target's attenuation via normalized two-branch
 // Gamma shell conversion (gamma=1 shared by anisotropic and free water, gamma=2 isotropic) weighted by (f_ani+f_water, f_iso)/(f_ani+f_iso+f_water)
-bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target,std::vector<tipl::image<3> >* out)
+bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target,std::vector<tipl::image<3> >* out,bool require_att)
 {
     const auto& dwi = src.src_dwi_data;
     std::vector<tipl::image<3> > b0;
@@ -3127,7 +3127,7 @@ bool tissue_model::fit(const src_data& src,const std::vector<size_t>& vols,const
     for(size_t j = 0;j < vox.size();++j)
         S0[j] = b0[0][vox[j]];
     fit(m,s2,S0);
-    if(!(u_A > 0.0f && u_I > 0.0f)) // also NaN
+    if(require_att ? !(u_A > 0.0f && u_I > 0.0f) : !(I > 0.0f && s_tilde_A > 0.0f)) // also NaN
         return false;
     if(!target)
         return true;
@@ -3191,8 +3191,8 @@ static std::vector<tissue_model> fit_shells(src_data& src)
         src.error_msg = "no DWI with b-value >= 500";
     return t;
 }
-// the voxels whose anisotropic, isotropic, and free-water fractions (BAM) sum above one half, averaged over the shells (DSI: the two
-// highest-b shell groups), each shell fitted over the current mask and unmixed over the whole image
+// the voxels whose anisotropic, isotropic, and free-water fractions (BAM) sum above one half, averaged over valid shells (DSI / stepped-b: upper shells merged),
+// each shell fitted over the current mask and unmixed over the whole image, followed by opening before defragment
 bool src_data::mask_from_bam(void)
 {
     tipl::progress prog("generate mask from BAM");
@@ -3202,6 +3202,8 @@ bool src_data::mask_from_bam(void)
     group_shells(src_bvalues,false,shell_id,shell_b,shells);
     if(is_dsi(src_bvalues) && shells.size() > 2)
         shells.erase(shells.begin(),shells.end()-2);
+    else if(shells.empty() || std::none_of(shells.begin(),shells.end(),[](const auto& v){return v.size() >= 2;}))
+        group_shells(src_bvalues,true,shell_id,shell_b,shells);
     std::vector<tipl::image<3> > b0;
     if(shells.empty() || !read_b0(b0))
         return error_msg = "BAM needs a b0 and DWI with b-value >= 500",false;
@@ -3222,23 +3224,40 @@ bool src_data::mask_from_bam(void)
     std::vector<size_t> all(voxel.dim.size());
     std::iota(all.begin(),all.end(),size_t(0));
     tipl::image<3> tissue(voxel.dim);
-    for(const auto& vols : shells)
+    auto run_shells = [&](const std::vector<std::vector<size_t> >& list)
     {
-        tissue_model t;
-        std::vector<float> m,s2;
-        if(!t.fit(*this,vols))
-            return error_msg = "the tissue model needs a b0, at least two dwi per shell, and DWI signals below the b0",false;
-        shell_moments(src_dwi_data,vols,all,std::vector<float>(vols.size(),1.0f),m,s2);
-        tipl::par_for(all.size(),[&](size_t j)
+        size_t n_ok = 0;
+        for(const auto& vols : list)
         {
-            float fA,fI,fW,fVoid;
-            t.unmix(m[j],s2[j],b0[0][j],w[j],fA,fI,fW,fVoid);
-            tissue[j] += 1.0f-fVoid;
-        });
+            tissue_model t;
+            std::vector<float> m,s2;
+            if(!t.fit(*this,vols,nullptr,nullptr,false))
+                continue;
+            ++n_ok;
+            shell_moments(src_dwi_data,vols,all,std::vector<float>(vols.size(),1.0f),m,s2);
+            tipl::par_for(all.size(),[&](size_t j)
+            {
+                float fA,fI,fW,fVoid;
+                t.unmix(m[j],s2[j],b0[0][j],w[j],fA,fI,fW,fVoid);
+                tissue[j] += 1.0f-fVoid;
+            });
+        }
+        return n_ok;
+    };
+    size_t valid_shells = run_shells(shells);
+    if(!valid_shells)
+    {
+        group_shells(src_bvalues,true,shell_id,shell_b,shells);
+        if(!shells.empty())
+            valid_shells = run_shells(shells);
     }
-    voxel.mask = tissue > 0.5f*float(shells.size());
+    if(!valid_shells)
+        return error_msg = "the tissue model needs a b0, at least two dwi per shell, and valid tissue parameters",false;
+    voxel.mask = tissue > 0.5f*float(valid_shells);
     tipl::morphology::smoothing(voxel.mask);
+    tipl::morphology::erosion(voxel.mask);
     tipl::morphology::defragment(voxel.mask);
+    tipl::morphology::dilation(voxel.mask);
     tipl::morphology::fill_holes_by_slice(voxel.mask);
     return true;
 }
@@ -3519,11 +3538,21 @@ bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vect
         if(prog.aborted())
             return error_msg = "canceled",false;
     }
+    if(!target.empty() && target[0].S0_ani > 0.0f)
+    {
+        float src_s0 = models[target[0].nearest(models)].S0_ani;
+        if(src_s0 > 0.0f && src_s0 != target[0].S0_ani)
+        {
+            float scale = target[0].S0_ani/src_s0;
+            for(auto& vol : new_dwi)
+                vol *= scale;
+        }
+    }
     src_dwi_data.swap(new_dwi);
     src_bvalues.swap(bvalues);
     src_bvectors.swap(bvectors);
     update_dwi_sum();
-    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell.";
+    voxel.report += " The DWI were converted to a target b-table by matching the anisotropic and isotropic attenuation of each shell and scaling signal intensity to the target anisotropic core.";
     return true;
 }
 // averages QSDR dwi exports (4D nifti with bval/bvec and an mni header) into one SRC: scans with outlying neighboring dwi correlation
@@ -3701,12 +3730,12 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
                 leader = i;
             avg.resize(models[i].size());
             for(size_t k = 0;k < avg.size();++k)
-                avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I;
+                avg[k].u_A += models[i][k].u_A,avg[k].u_I += models[i][k].u_I,avg[k].S0_ani += models[i][k].S0_ani;
             ++n;
         }
         tipl::out() << "the target b-table takes the b-vectors of " << targets[leader].filename().u8string() << " and the attenuation of " << n << " targets";
         for(auto& each : avg)
-            each.u_A /= float(n),each.u_I /= float(n);
+            each.u_A /= float(n),each.u_I /= float(n),each.S0_ani /= float(n);
         if(!space.load_from_file(targets[leader]))
             return error_msg = space.error_msg,false;
     }

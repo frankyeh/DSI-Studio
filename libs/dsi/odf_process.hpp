@@ -80,7 +80,7 @@ struct tissue_model
     // fits the levels to the per-voxel mean m and sample variance s2 of a shell over the brain (with the per-voxel b0, also u_A and u_I);
     // the src version takes the dwi vols of a shell, and with target, out appends the shell converted to its attenuation (image_model.cpp)
     void fit(const std::vector<float>& m,const std::vector<float>& s2,const std::vector<float>& b0 = {});
-    bool fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target = nullptr,std::vector<tipl::image<3> >* out = nullptr);
+    bool fit(const src_data& src,const std::vector<size_t>& vols,const tissue_model* target = nullptr,std::vector<tipl::image<3> >* out = nullptr,bool require_att = true);
 };
 // groups b-values >= 500 into shells, starting a new shell at a b-value more than 100 above the current shell mean (DSI: all b >= 100
 // in one shell; image_model.cpp)
