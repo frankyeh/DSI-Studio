@@ -1314,8 +1314,6 @@ bool src_data::command(std::vector<std::string> cmds)
         auto models = fit_shells(space);
         if(models.empty())
             return error_msg = space.error_msg,false;
-        if(!tipl::contains(voxel.report,"bias field") && !correct_bias_field())
-            return false;
         return align_acpc(space.voxel.vs[0],&space,&models) && log_step();
     }
     // correct for b-table orientation
@@ -1686,6 +1684,8 @@ bool src_data::align_acpc(float reso,const src_data* space,const std::vector<tis
         tipl::warning() << (error_msg = "image already aligned...skipping");
         return true;
     }
+    if(!tipl::contains(voxel.report,"bias field") && !correct_bias_field())
+        return false;
     std::ostringstream out;
     out << msg << " at an isotropic resolution of " << reso << " (mm).";
     tipl::out() << "align ap-pc" << std::endl;
@@ -1696,7 +1696,7 @@ bool src_data::align_acpc(float reso,const src_data* space,const std::vector<tis
     // prepare template images
     if(space)
         I = tipl::image<3>(space->dwi),Ivs = space->voxel.vs;
-    else if(!(tipl::io::gz_nifti(iso_template_list[voxel.template_id],std::ios::in) >> Ivs >> I) ||
+    else if(!(tipl::io::gz_nifti(iso_template_list[voxel.template_id],std::ios::in) >> Ivs >> I) &&
        !(tipl::io::gz_nifti(qa_template_list[voxel.template_id],std::ios::in) >> Ivs >> I))
         return error_msg = "Failed to load/find MNI template.",false;
     if(reso < Ivs[0])
