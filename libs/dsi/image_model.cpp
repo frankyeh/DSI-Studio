@@ -1314,6 +1314,8 @@ bool src_data::command(std::vector<std::string> cmds)
         auto models = fit_shells(space);
         if(models.empty())
             return error_msg = space.error_msg,false;
+        if(!tipl::contains(voxel.report,"bias field") && !correct_bias_field())
+            return false;
         return align_acpc(space.voxel.vs[0],&space,&models) && log_step();
     }
     // correct for b-table orientation
@@ -3479,6 +3481,8 @@ bool src_data::convert_b_table(const std::filesystem::path& target_file)
 // (b < 500) become b0 with the mean b0
 bool src_data::convert_b_table(std::vector<float> bvalues,std::vector<tipl::vector<3,float> > bvectors,std::vector<tissue_model> target)
 {
+    if(!tipl::contains(voxel.report,"bias field") && !correct_bias_field())
+        return false;
     tipl::progress prog("convert to b-table",true);
     std::vector<int> shell_id,target_shell_id;
     std::vector<float> shell_b,target_shell_b;
@@ -3744,6 +3748,8 @@ bool match_btable(const std::vector<std::filesystem::path>& targets,const std::v
         src_data source;
         if(!source.load_from_file(sources[i]))
             return error_msg = source.error_msg,false;
+        if(!tipl::contains(source.voxel.report,"bias field") && !source.correct_bias_field())
+            return error_msg = sources[i].filename().u8string() + ": " + source.error_msg,false;
         if(scheme.empty() && !align)
             source.resample(space.voxel.vs);
         if(!(!scheme.empty() ? source.convert_b_table(scheme) :
