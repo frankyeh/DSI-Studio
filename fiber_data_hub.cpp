@@ -138,6 +138,7 @@ FiberDataHub::FiberDataHub(MainWindow* parent):
         {
             if(idx < 0 || !fetch_github)
                 return;
+            pending_fdh_uri.clear();
             clear_file_view();
             QString prev_repo = cur_repo;
             QString prev_tag = cur_tag;
@@ -469,7 +470,11 @@ void FiberDataHub::finish_catalog(const QString& key,const QJsonArray& list,cons
     if(auto* ds = !cur_tag.isEmpty() ? find_dataset_item(repo,cur_tag) : nullptr)
         select_dataset_item(ds);
     if(!pending_fdh_uri.isEmpty())
-        QTimer::singleShot(0,this,[this,uri = std::exchange(pending_fdh_uri,{})](){open_fdh_uri(uri);});
+        QTimer::singleShot(0,this,[this,uri = pending_fdh_uri]()
+        {
+            if(uri == pending_fdh_uri)
+                open_fdh_uri(uri);
+        });
 }
 
 bool FiberDataHub::initialize()
@@ -1645,7 +1650,10 @@ void FiberDataHub::open_fdh_uri(const QString& raw_uri)
     if(repo.contains("restricted") || !repo_items.count(repo))
         return fail("Repository is not in the public Fiber Data Hub catalog: "+repo);
 
+    bool refreshed = (raw == std::exchange(pending_fdh_uri,{}));
     select_repo_item(repo);
+    if(!refreshed && !dates[cache_key(repo)].isEmpty())
+        reload_repo(repo);
     if(dates[cache_key(repo)].isEmpty()) // the catalog is loading: finish_catalog() reopens the link
         return void(pending_fdh_uri = raw);
     if(seg.size() == 2)
@@ -1685,32 +1693,27 @@ void FiberDataHub::open_fdh_uri(const QString& raw_uri)
         return fail("Table tab not available for "+file);
     }
 
-    // cached by repo and tag under the temp folder: a cached file is checked by size, a download also by sha256
+    // always download fresh into the temp folder and verify size and sha256
     QString local_path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)+"/fdh_uri_cache/"+repo+"/"+seg[2]+"/"+file;
-    auto verified = [&](bool hash)
+    if(QFile::exists(local_path) && !QFile::remove(local_path))
+        return fail("Cannot overwrite cached file: "+local_path);
+    std::string err;
+    fdh_uri_busy = true; // download_file processes events: a link arriving meanwhile is dropped
+    bool ok = download_file(("fdh://"+repo+"/"+seg[2]+"/"+file).toStdString(),std::filesystem::path(local_path.toStdWString()),err,false); // fails over across the sources
+    fdh_uri_busy = false;
+    if(!ok)
+        return void(QMessageBox::critical(this,"ERROR",QString::fromStdString(err)));
+
+    QFileInfo fi(local_path);
+    bool valid = fi.exists() && (expected_size <= 0 || fi.size() == expected_size);
+    if(valid && expected_sha256.size() == 64)
     {
-        QFileInfo fi(local_path);
-        if(!fi.exists() || (expected_size > 0 && fi.size() != expected_size))
-            return false;
-        if(!hash || expected_sha256.size() != 64)
-            return true;
         QFile f(local_path);
         QCryptographicHash h(QCryptographicHash::Sha256);
-        return f.open(QFile::ReadOnly) && h.addData(&f) && QString::fromLatin1(h.result().toHex()) == expected_sha256;
-    };
-
-    if(!verified(false)) // a browser fdh:// link downloads and opens without asking
-    {
-        std::string err;
-        QFile::remove(local_path);
-        fdh_uri_busy = true; // download_file processes events: a link arriving meanwhile is dropped
-        bool ok = download_file(("fdh://"+repo+"/"+seg[2]+"/"+file).toStdString(),std::filesystem::path(local_path.toStdWString()),err,false); // fails over across the sources
-        fdh_uri_busy = false;
-        if(!ok)
-            return void(QMessageBox::critical(this,"ERROR",QString::fromStdString(err)));
-        if(!verified(true))
-            return QFile::remove(local_path),fail("Downloaded file failed size or checksum verification.");
+        valid = f.open(QFile::ReadOnly) && h.addData(&f) && QString::fromLatin1(h.result().toHex()) == expected_sha256;
     }
+    if(!valid)
+        return QFile::remove(local_path),fail("Downloaded file failed size or checksum verification.");
 
     QTimer::singleShot(0,&main_window,[&w = main_window,local_path](){w.openFile({local_path});});
 }
