@@ -39,10 +39,26 @@ jobs:
     name: Linux build
     runs-on: ubuntu-latest
     steps:
-      - name: Download Build
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.DSI_STUDIO_APP_ID }}
+          private-key: ${{ secrets.DSI_STUDIO_APP_PRIVATE_KEY }}
+          owner: frankyeh
+          repositories: DSI-Studio-Build
+      - name: Checkout DSI-Studio-Build
+        uses: actions/checkout@v4
+        with:
+          repository: frankyeh/DSI-Studio-Build
+          token: ${{ steps.app-token.outputs.token }}
+          path: DSI-Studio-Build
+          persist-credentials: false
+      - name: Prepare Build
         run: |
-          git clone --depth 1 https://x-access-token:${{ secrets.DSISTUDIO_TOKEN }}@github.com/frankyeh/DSI-Studio-Build.git
+          mv DSI-Studio-Build/CMakeLists.txt .
           mv DSI-Studio-Build/build_packages .
+          rm -rf DSI-Studio-Build
 
       - uses: docker/setup-qemu-action@v3.0.0
       - uses: docker/setup-buildx-action@v3.0.0
@@ -51,8 +67,6 @@ jobs:
         uses: docker/build-push-action@v5.1.0
         with:
           context: .
-          build-args: |
-            DSISTUDIO_TOKEN=${{ secrets.DSISTUDIO_TOKEN }}
           file: build_packages/ubuntu2404/Dockerfile
           push: false
           outputs: dsi-studio
@@ -69,12 +83,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4.1.1
 
-      - name: Download Build
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.DSI_STUDIO_APP_ID }}
+          private-key: ${{ secrets.DSI_STUDIO_APP_PRIVATE_KEY }}
+          owner: frankyeh
+          repositories: DSI-Studio-Build
+      - name: Checkout DSI-Studio-Build
+        uses: actions/checkout@v4
+        with:
+          repository: frankyeh/DSI-Studio-Build
+          token: ${{ steps.app-token.outputs.token }}
+          path: DSI-Studio-Build
+          persist-credentials: false
+      - name: Prepare Build
         shell: cmd
         run: |
-          git clone --depth 1 https://x-access-token:${{ secrets.DSISTUDIO_TOKEN }}@github.com/frankyeh/DSI-Studio-Build.git
           move DSI-Studio-Build\*.txt .
           move DSI-Studio-Build\build_packages .
+          rd /s /q DSI-Studio-Build
 
       - name: Install Qt
         uses: Kidev/install-qt-action@v4.6.0
@@ -100,11 +129,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download Build
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.DSI_STUDIO_APP_ID }}
+          private-key: ${{ secrets.DSI_STUDIO_APP_PRIVATE_KEY }}
+          owner: frankyeh
+          repositories: DSI-Studio-Build
+      - name: Checkout DSI-Studio-Build
+        uses: actions/checkout@v4
+        with:
+          repository: frankyeh/DSI-Studio-Build
+          token: ${{ steps.app-token.outputs.token }}
+          path: DSI-Studio-Build
+          persist-credentials: false
+      - name: Prepare Build
         run: |
-          git clone --depth 1 https://x-access-token:${{ secrets.DSISTUDIO_TOKEN }}@github.com/frankyeh/DSI-Studio-Build.git
           mv DSI-Studio-Build/*.txt .
           mv DSI-Studio-Build/build_packages/build_mac.sh .
+          mv DSI-Studio-Build/build_packages/install_payload.sh .
+          rm -rf DSI-Studio-Build
 
       - name: Check tools
         run: |
