@@ -388,8 +388,6 @@ int reg(tipl::program_option<tipl::out>& po)
     r.param.smoothing = po.get("smoothing",r.param.smoothing);
     r.param.min_dimension = po.get("min_dimension",r.param.min_dimension);
     r.nonlinear_reg(tipl::prog_aborted);
-    if(r.skip_nonlinear) // the zero displacement left by nonlinear_reg still needs the mapping for a .nii.gz output
-        r.compute_mapping_from_displacement();
     if(po.has("output_mapping") && !save_warping(r,po.get("output_mapping")))
         return tipl::error() << r.error_msg,1;
     if(!save_warping<true>(r,s2t,po.get("output")) ||
