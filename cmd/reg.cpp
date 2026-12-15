@@ -379,18 +379,17 @@ int reg(tipl::program_option<tipl::out>& po)
     r.linear_param.reg_type = po.get("reg_type",1) == 0 ? tipl::reg::rigid_body : tipl::reg::affine;
     r.linear_param.cost_type = po.get("cost_function",r.linear_param.reg_type==tipl::reg::rigid_body ? "mi" : "corr") == std::string("mi") ? tipl::reg::mutual_info : tipl::reg::corr;
     r.skip_linear = po.get("skip_linear",r.skip_linear);
-    r.skip_nonlinear = po.get("skip_nonlinear",r.skip_nonlinear);
+    r.skip_nonlinear = po.get("skip_nonlinear",r.skip_nonlinear || r.linear_param.reg_type == tipl::reg::rigid_body);
 
     r.linear_reg(tipl::prog_aborted);
 
-    if(r.linear_param.reg_type != tipl::reg::rigid_body)
-    {
-        r.param.resolution = po.get("resolution",r.param.resolution);
-        r.param.speed = po.get("speed",r.param.speed);
-        r.param.smoothing = po.get("smoothing",r.param.smoothing);
-        r.param.min_dimension = po.get("min_dimension",r.param.min_dimension);
-        r.nonlinear_reg(tipl::prog_aborted);
-    }
+    r.param.resolution = po.get("resolution",r.param.resolution);
+    r.param.speed = po.get("speed",r.param.speed);
+    r.param.smoothing = po.get("smoothing",r.param.smoothing);
+    r.param.min_dimension = po.get("min_dimension",r.param.min_dimension);
+    r.nonlinear_reg(tipl::prog_aborted);
+    if(r.skip_nonlinear) // the zero displacement left by nonlinear_reg still needs the mapping for a .nii.gz output
+        r.compute_mapping_from_displacement();
     if(po.has("output_mapping") && !save_warping(r,po.get("output_mapping")))
         return tipl::error() << r.error_msg,1;
     if(!save_warping<true>(r,s2t,po.get("output")) ||
