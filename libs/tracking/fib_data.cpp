@@ -624,8 +624,7 @@ bool fib_data::correct_bias_field(void)
     tipl::image<3> bias_field;
     if(!estimate_bias_field(tipl::make_image(iso_ptr,dim),bias_field,vs) || prog.aborted())
         return false;
-    for(auto& each : bias_field)
-        each = std::exp(-each);
+    tipl::par_for(bias_field.size(),[&](size_t i){bias_field[i] = std::exp(-bias_field[i]);});
     tipl::par_for(image_data.size(),[&](size_t i)
     {
         tipl::make_image(image_data[i],dim) *= bias_field;
