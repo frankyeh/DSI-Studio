@@ -18,6 +18,8 @@ bool variant_image::command(std::string cmd,std::string param1)
     {
         if(cmd == "bias_field_correction")
         {
+            if(dim4 > 1)
+                return error_msg = "bias field correction does not support 4D images",result = false,void();
             tipl::image<3> bias_field;
             if(!estimate_bias_field(tipl::image<3>(I),bias_field,vs))
                 return error_msg = "failed to estimate bias field",result = false,void();
@@ -325,11 +327,13 @@ bool variant_image::load_from_file(const std::filesystem::path& file_name)
         if(!apply([&](auto& data)
         {
             bool succeed = nifti.get_untouched_image(data);
-            if constexpr(!std::is_integral<typename std::decay<decltype(*data.begin())>::type>::value)
+            using pixel_t = typename std::decay_t<decltype(data)>::value_type;
+            if constexpr(!std::is_integral_v<pixel_t>)
+                std::replace_if(data.begin(),data.end(),[](auto v){return std::isnan(v);},pixel_t(0));
+            else if(nifti.nif_header.datatype == 4 || nifti.nif_header.datatype == 8 || nifti.nif_header.datatype == 256)
             {
-                for(size_t pos = 0,sz = data.size();pos < sz;++pos)
-                   if(std::isnan(data[pos]))
-                       data[pos] = 0;
+                auto signed_view = tipl::make_image(reinterpret_cast<std::make_signed_t<pixel_t>*>(data.data()),data.shape());
+                tipl::lower_threshold(signed_view,0);
             }
             return succeed;
         }))
