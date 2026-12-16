@@ -6,9 +6,7 @@
 std::map<std::string,std::string> dicom_dictionary;
 extern std::vector<std::vector<std::string> > unet_http;
 bool download_unet_model(tipl::ml3d::tissue_seg& unet,const std::string& name);
-bool estimate_bias_field(const tipl::image<3>& I,
-                         tipl::image<3>& log_bias_field,
-                         const tipl::vector<3>& vs);
+bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
 bool variant_image::command(std::string cmd,std::string param1)
 {
     bool result = true;
@@ -26,14 +24,11 @@ bool variant_image::command(std::string cmd,std::string param1)
             using pixel_t = typename std::decay_t<decltype(I)>::value_type;
             tipl::par_for(I.size(),[&](size_t idx)
             {
-                double v = double(I[idx]) * std::exp(-double(bias_field[idx]));
+                double v = double(I[idx])*std::exp(-double(bias_field[idx]));
                 if constexpr(std::is_floating_point_v<pixel_t>)
                     I[idx] = pixel_t(v);
                 else
-                {
-                    constexpr double hi = double(std::numeric_limits<pixel_t>::max());
-                    I[idx] = pixel_t(std::clamp(std::round(v),0.0,hi));
-                }
+                    I[idx] = pixel_t(std::clamp(std::round(v),0.0,double(std::numeric_limits<pixel_t>::max())));
             });
             return;
         }
