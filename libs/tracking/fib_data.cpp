@@ -592,54 +592,44 @@ bool fib_data::load_from_file(const std::filesystem::path& file_name)
 
     return true;
 }
-std::vector<float> get_outlier_limited_iso(const float* iso_ptr,size_t n);
 bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
 bool fib_data::correct_bias_field(void)
 {
     if(tipl::contains(report,"bias field"))
         return true;
-    if(!mat_reader.has("iso"))
+    unsigned int r = 0,c = 0;
+    const float* iso_ptr = mat_reader.read_as_type<float>("iso",r,c);
+    if(!iso_ptr || size_t(r)*size_t(c) != dim.size())
         return false;
     tipl::progress prog("correct bias field");
-
-    // collect amplitude-scaled volumes only (never touch dimensionless indices like FA or GFA)
-    std::vector<float*> image_data;
-    const float* iso_ptr = mat_reader.read_as_type<float>("iso");
-    if(!iso_ptr)
-        return false;
-    image_data.push_back(const_cast<float*>(iso_ptr));
-    if(!dir.index_name_data.empty() && dir.index_name_data[0].first == "qa")
-        for(unsigned int j = 0;j < dir.num_fiber;++j)
-            if(auto p = mat_reader.read_as_type<float>("fa"+std::to_string(j)))
-                image_data.push_back(const_cast<float*>(p));
-    for(const auto& each : slices)
-    {
-        if(tipl::contains(each->name,{"rdi"}) && mat_reader.has(each->name))
-            if(auto p = mat_reader.read_as_type<float>(each->name))
-                image_data.push_back(const_cast<float*>(p));
-        if(prog.aborted())
-            return false;
-    }
-
     tipl::image<3> bias_field;
     if(!estimate_bias_field(tipl::make_image(iso_ptr,dim),bias_field,vs) || prog.aborted())
         return false;
     tipl::par_for(bias_field.size(),[&](size_t i){bias_field[i] = std::exp(-bias_field[i]);});
-    tipl::par_for(image_data.size(),[&](size_t i)
-    {
-        tipl::make_image(image_data[i],dim) *= bias_field;
-    });
 
-    if(dir.index_name_data.size() > 1 && dir.index_name_data[1].first == "qir" &&
-       dir.fa_buf.size() == dir.num_fiber && dir.index_name_data[0].second.size() == dir.num_fiber)
+    std::vector<std::string> names{"iso"};
+    if(!dir.index_name_data.empty() && dir.index_name_data[0].first == "qa")
+        for(unsigned int j = 0;j < dir.num_fiber;++j)
+            names.push_back("fa"+std::to_string(j));
+    for(const auto& each : slices)
+        if(tipl::contains(each->name,{"rdi"}) && mat_reader.has(each->name))
+            names.push_back(each->name);
+
+    for(const auto& name : names)
     {
-        const size_t s = dim.size();
-        std::vector<float> inv_iso = get_outlier_limited_iso(iso_ptr,s);
-        tipl::par_for(dir.num_fiber,[&](unsigned int j)
+        const float* p = mat_reader.read_as_type<float>(name,r,c);
+        if(!p || size_t(r)*size_t(c) != dim.size())
+            continue;
+        tipl::make_image(const_cast<float*>(p),dim) *= bias_field;
+        auto& mat = mat_reader[name];
+        if(mat.data_buf.data() != reinterpret_cast<const unsigned char*>(p))
         {
-            std::copy_n(dir.index_name_data[0].second[j],s,dir.fa_buf[j].data());
-            tipl::multiply(dir.fa_buf[j].data(),dir.fa_buf[j].data()+s,inv_iso.data());
-        });
+            if(mat.rows == 1 && mat.cols == mat_reader.si2vi.size())
+                std::tie(mat.rows,mat.cols) = std::make_pair(mat_reader.mask_rows,mat_reader.mask_cols);
+            mat.type = tipl::io::mat_type_info<float>::type;
+            mat.sub_data.clear();
+            mat.data_buf = mat.converted_data_buf;
+        }
     }
     for(const auto& each : slices)
         each->max_value = each->min_value = 0.0f;
