@@ -2094,7 +2094,7 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
 
     // 4) serial separable N4 loop (avoids repeated small-grid thread-pool overhead)
     std::vector<double> rxy(size_t(pnz)*kxy),rhs(szM);
-    std::vector<double> c(szM,0.0),bc(N,0.0),u(N),u_tmp(N);
+    std::vector<double> c(szM),c_total(szM,0.0),bc(N),u(N),u_tmp(N);
     auto eval_samples_diff = [&](const std::vector<double>& c_in)
     {
         for(int pz = 0;pz < pnz;++pz)
@@ -2189,7 +2189,7 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         tipl::mat::ll_solve(A.begin(),piv.begin(),rhs.begin(),c_out.begin(),mat_dim);
     };
 
-    constexpr int n_bins = 200,n_pad = 512,pad_off = (n_pad-n_bins)/2,max_iters = 100;
+    constexpr int n_bins = 200,n_pad = 512,pad_off = (n_pad-n_bins)/2,max_iters = 150;
     constexpr double fwhm = 0.25,wiener = 0.01,sigma = fwhm/2.3548200450309493,pi = 3.14159265358979323846;
     constexpr double min_span = double(n_bins-1)*(sigma*3.0348542587702925)/double(pad_off);
     auto fft_512 = [&](double* re,double* im,bool inv)
@@ -2232,96 +2232,106 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     };
 
     const size_t i_lo = size_t(0.005*double(N-1)),i_hi = N-1-i_lo;
-    for(int it = 0;it < max_iters;++it)
+    for(int pass = 0;pass < 2;++pass)
     {
-        if(!prog(it,max_iters))
-            return false;
-        for(size_t i = 0;i < N;++i)
-            u[i] = u_tmp[i] = y_val[i]-bc[i];
-        std::nth_element(u_tmp.begin(),u_tmp.begin()+i_lo,u_tmp.end());
-        const double umin = u_tmp[i_lo];
-        std::nth_element(u_tmp.begin()+i_lo+1,u_tmp.begin()+i_hi,u_tmp.end());
-        const double umax = u_tmp[i_hi];
-        if(umax-umin < 1e-4)
-            break;
-
-        const double mid = 0.5*(umin+umax),half_span = 0.5*std::max(umax-umin,min_span);
-        const double h_lo = mid-half_span,du = (2.0*half_span)/double(n_bins-1),inv_du = 1.0/du;
-        double re[n_pad] = {},im[n_pad] = {},F[n_pad/2+1];
-        for(size_t i = 0;i < N;++i)
+        std::fill(c.begin(),c.end(),0.0);
+        std::fill(bc.begin(),bc.end(),0.0);
+        for(int it = 0;it < max_iters;++it)
         {
-            const double ui = u[i];
-            if(ui < umin || ui > umax)
-                continue;
-            const double pos = std::clamp((ui-h_lo)*inv_du,0.0,double(n_bins-1));
-            const int idx = std::min(int(pos),n_bins-2);
-            const double frac = pos-double(idx),wi = w_val[i];
-            re[pad_off+idx] += wi*(1.0-frac);
-            re[pad_off+idx+1] += wi*frac;
-        }
-        fft_512(re,im,false);
-        const double f_scale = -2.0*std::pow(pi*sigma/(double(n_pad)*du),2.0);
-        for(int k = 0;k <= n_pad/2;++k)
-            F[k] = std::exp(f_scale*double(k*k));
-        for(int k = 0;k < n_pad;++k)
-        {
-            const int kf = k <= n_pad/2 ? k : n_pad-k;
-            const double fk = F[kf],g = fk/(fk*fk+wiener);
-            re[k] *= g;
-            im[k] *= g;
-        }
-        fft_512(re,im,true);
-
-        // dual-real FFT convolution with even Gaussian kernel F: real=den, imag=num
-        for(int k = 0;k < n_pad;++k)
-        {
-            const double uhat = std::max(re[k],0.0);
-            re[k] = uhat;
-            im[k] = (h_lo+double(k-pad_off)*du)*uhat;
-        }
-        fft_512(re,im,false);
-        for(int k = 0;k < n_pad;++k)
-        {
-            const int kf = k <= n_pad/2 ? k : n_pad-k;
-            const double fk = F[kf];
-            re[k] *= fk;
-            im[k] *= fk;
-        }
-        fft_512(re,im,true);
-
-        double eu[n_bins];
-        for(int b = 0;b < n_bins;++b)
-        {
-            const double den = re[pad_off+b];
-            eu[b] = den > 1e-12 ? im[pad_off+b]/den : h_lo+double(b)*du;
-        }
-
-        for(size_t i = 0;i < N;++i)
-        {
-            const double uc = std::clamp(u[i],umin,umax);
-            const double pos = std::clamp((uc-h_lo)*inv_du,0.0,double(n_bins-1));
-            const int idx = std::min(int(pos),n_bins-2);
-            const double frac = pos-double(idx);
-            grid_val[valid_idx[i]] = (bc[i]+uc-(eu[idx]*(1.0-frac)+eu[idx+1]*frac))*w_val[i];
-        }
-        solve_rhs(c);
-        for(double val : c)
-            if(!std::isfinite(val))
+            if(!prog(pass*max_iters+it,2*max_iters))
                 return false;
-        eval_samples_diff(c);
-        if(tipl::standard_deviation(u_tmp) < 5e-4)
+            for(size_t i = 0;i < N;++i)
+                u[i] = u_tmp[i] = y_val[i]-bc[i];
+            std::nth_element(u_tmp.begin(),u_tmp.begin()+i_lo,u_tmp.end());
+            const double umin = u_tmp[i_lo];
+            std::nth_element(u_tmp.begin()+i_lo+1,u_tmp.begin()+i_hi,u_tmp.end());
+            const double umax = u_tmp[i_hi];
+            if(umax-umin < 1e-4)
+                break;
+
+            const double mid = 0.5*(umin+umax),half_span = 0.5*std::max(umax-umin,min_span);
+            const double h_lo = mid-half_span,du = (2.0*half_span)/double(n_bins-1),inv_du = 1.0/du;
+            double re[n_pad] = {},im[n_pad] = {},F[n_pad/2+1];
+            for(size_t i = 0;i < N;++i)
+            {
+                const double ui = u[i];
+                if(ui < umin || ui > umax)
+                    continue;
+                const double pos = std::clamp((ui-h_lo)*inv_du,0.0,double(n_bins-1));
+                const int idx = std::min(int(pos),n_bins-2);
+                const double frac = pos-double(idx),wi = w_val[i];
+                re[pad_off+idx] += wi*(1.0-frac);
+                re[pad_off+idx+1] += wi*frac;
+            }
+            fft_512(re,im,false);
+            const double f_scale = -2.0*std::pow(pi*sigma/(double(n_pad)*du),2.0);
+            for(int k = 0;k <= n_pad/2;++k)
+                F[k] = std::exp(f_scale*double(k*k));
+            for(int k = 0;k < n_pad;++k)
+            {
+                const int kf = k <= n_pad/2 ? k : n_pad-k;
+                const double fk = F[kf],g = fk/(fk*fk+wiener);
+                re[k] *= g;
+                im[k] *= g;
+            }
+            fft_512(re,im,true);
+
+            // dual-real FFT convolution with even Gaussian kernel F: real=den, imag=num
+            for(int k = 0;k < n_pad;++k)
+            {
+                const double uhat = std::max(re[k],0.0);
+                re[k] = uhat;
+                im[k] = (h_lo+double(k-pad_off)*du)*uhat;
+            }
+            fft_512(re,im,false);
+            for(int k = 0;k < n_pad;++k)
+            {
+                const int kf = k <= n_pad/2 ? k : n_pad-k;
+                const double fk = F[kf];
+                re[k] *= fk;
+                im[k] *= fk;
+            }
+            fft_512(re,im,true);
+
+            double eu[n_bins];
+            for(int b = 0;b < n_bins;++b)
+            {
+                const double den = re[pad_off+b];
+                eu[b] = den > 1e-12 ? im[pad_off+b]/den : h_lo+double(b)*du;
+            }
+
+            for(size_t i = 0;i < N;++i)
+            {
+                const double uc = std::clamp(u[i],umin,umax);
+                const double pos = std::clamp((uc-h_lo)*inv_du,0.0,double(n_bins-1));
+                const int idx = std::min(int(pos),n_bins-2);
+                const double frac = pos-double(idx);
+                grid_val[valid_idx[i]] = (bc[i]+uc-(eu[idx]*(1.0-frac)+eu[idx+1]*frac))*w_val[i];
+            }
+            solve_rhs(c);
+            for(double val : c)
+                if(!std::isfinite(val))
+                    return false;
+            eval_samples_diff(c);
+            if(tipl::standard_deviation(u_tmp) < 5e-4)
+                break;
+        }
+        double bc_mean = 0.0;
+        for(size_t i = 0;i < N;++i)
+            bc_mean += bc[i]*w_val[i];
+        bc_mean *= inv_w;
+        for(size_t m = 0;m < szM;++m)
+            c_total[m] += c[m]-bc_mean;
+        if(pass == 1 || tipl::standard_deviation(bc) <= 0.5)
             break;
+        for(size_t i = 0;i < N;++i)
+            y_val[i] -= bc[i];
     }
 
     // 5) separable full-resolution evaluation, foreground zero-mean anchoring, and strict gain clamp
     if(prog.aborted())
         return false;
-    double bc_mean = 0.0;
-    for(size_t i = 0;i < N;++i)
-        bc_mean += bc[i]*w_val[i];
-    bc_mean *= inv_w;
-    for(double& val : c)
-        val -= bc_mean;
+    c.swap(c_total);
 
     std::vector<basis1d> tx(w),ty(h),tz(d);
     for(int x = 0;x < w;++x)
