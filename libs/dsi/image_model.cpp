@@ -2028,7 +2028,7 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
                     for(int ax = 0;ax < kx;++ax)
                     {
                         const double* src = Wxy_z+size_t(ay*kx+ax)*kxy+size_t(by_i)*kx;
-                        double* dst = Wxy_z+size_t(by_i*kx+ax)*kxy+size_t(ay)*kx;
+                        double* dst = Wxy_z+size_t(by_i)*kxy*kx+size_t(ay)*kx+ax;
                         for(int bx_i = 0;bx_i < kx;++bx_i)
                             dst[size_t(bx_i)*kxy] = src[bx_i];
                     }
