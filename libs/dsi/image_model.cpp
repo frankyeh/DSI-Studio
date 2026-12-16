@@ -1784,44 +1784,65 @@ inline T B3_sym(T u)
 }
 bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs)
 {
-    const int dim[3] = {int(I.width()),int(I.height()),int(I.depth())};
-    if(dim[0] < 2 || dim[1] < 2 || dim[2] < 2)
+    const int w = int(I.width()),h = int(I.height()),d = int(I.depth());
+    if(w < 2 || h < 2 || d < 2)
         return false;
-    const size_t n_vox = I.size();
+    const size_t n_vox = I.size(),plane = I.shape().plane_size();
     tipl::progress prog("estimate bias field");
     tipl::vector<3,double> v;
     for(int a = 0;a < 3;++a)
         v[a] = (vs[a] > 0.0f && std::isfinite(vs[a])) ? double(vs[a]) : 1.0;
 
-    // estimate air threshold from volume corners so brain-only scans keep thr = 0
-    std::vector<double> pos,cpos;
-    pos.reserve(65536);
+    // 1) corner-based air threshold and multithreaded foreground bounding box (no fg mask buffer)
     const size_t step = std::max<size_t>(1,n_vox/50000);
+    std::vector<std::vector<double> > slice_pos(d);
+    std::vector<size_t> slice_cnt(d,0);
+    tipl::par_for(size_t(d),[&](size_t z)
+    {
+        const float* p = I.data()+z*plane;
+        size_t cnt = 0,skip = step;
+        for(size_t i = 0;i < plane;++i)
+            if(std::isfinite(p[i]) && p[i] > 0.0f)
+            {
+                ++cnt;
+                if(++skip >= step)
+                {
+                    skip = 0;
+                    slice_pos[z].push_back(double(p[i]));
+                }
+            }
+        slice_cnt[z] = cnt;
+    });
     size_t pos_count = 0;
-    for(size_t i = 0;i < n_vox;++i)
-        if(std::isfinite(I[i]) && I[i] > 0.0f && (pos_count++ % step) == 0)
-            pos.push_back(double(I[i]));
+    std::vector<double> pos;
+    pos.reserve(65536);
+    for(int z = 0;z < d;++z)
+    {
+        pos_count += slice_cnt[z];
+        pos.insert(pos.end(),slice_pos[z].begin(),slice_pos[z].end());
+    }
     if(pos_count < 16 || pos.empty())
         return false;
 
     double thr = 0.0;
     {
-        const int cx = std::max(2,dim[0]/10),cy = std::max(2,dim[1]/10),cz = std::max(2,dim[2]/10);
-        size_t corner_total = 0;
-        cpos.reserve(size_t(8)*cx*cy*cz);
+        const int cx = std::max(2,w/10),cy = std::max(2,h/10),cz = std::max(2,d/10);
+        size_t corner_total = size_t(8)*cx*cy*cz;
+        std::vector<double> cpos;
+        cpos.reserve(corner_total);
         for(int iz = 0;iz < 2;++iz)
         for(int iy = 0;iy < 2;++iy)
         for(int ix = 0;ix < 2;++ix)
         {
-            const int zs = iz ? dim[2]-cz : 0,ys = iy ? dim[1]-cy : 0,xs = ix ? dim[0]-cx : 0;
-            for(int z = zs;z < zs+cz;++z)
-            for(int y = ys;y < ys+cy;++y)
-            for(int x = xs;x < xs+cx;++x)
+            const int zs = iz ? d-cz : 0,ys = iy ? h-cy : 0,xs = ix ? w-cx : 0;
+            const float* sz = I.data()+size_t(zs)*plane+size_t(ys)*w+xs;
+            for(int z = 0;z < cz;++z,sz += plane)
             {
-                ++corner_total;
-                const float val = I[tipl::voxel2index(x,y,z,I.shape())];
-                if(std::isfinite(val) && val > 0.0f)
-                    cpos.push_back(double(val));
+                const float* sy = sz;
+                for(int y = 0;y < cy;++y,sy += w)
+                    for(int x = 0;x < cx;++x)
+                        if(std::isfinite(sy[x]) && sy[x] > 0.0f)
+                            cpos.push_back(double(sy[x]));
             }
         }
         if(cpos.size()*4 >= corner_total && !cpos.empty())
@@ -1836,20 +1857,38 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     auto is_fg = [&](float val){return std::isfinite(val) && double(val) > thr;};
     tipl::vector<3,int> lo,hi;
     size_t fg_count = 0;
+    std::vector<int> z_xlo(d),z_xhi(d),z_ylo(d),z_yhi(d);
     auto scan_bbox = [&](void)
     {
+        tipl::par_for(size_t(d),[&](size_t z)
+        {
+            int xl = w,xh = -1,yl = h,yh = -1;
+            size_t cnt = 0;
+            const float* row = I.data()+z*plane;
+            for(int y = 0;y < h;++y,row += w)
+                for(int x = 0;x < w;++x)
+                    if(is_fg(row[x]))
+                    {
+                        ++cnt;
+                        if(x < xl) xl = x;
+                        if(x > xh) xh = x;
+                        if(y < yl) yl = y;
+                        if(y > yh) yh = y;
+                    }
+            slice_cnt[z] = cnt;
+            z_xlo[z] = xl;z_xhi[z] = xh;
+            z_ylo[z] = yl;z_yhi[z] = yh;
+        });
         fg_count = 0;
-        lo = tipl::vector<3,int>(dim[0],dim[1],dim[2]);
+        lo = tipl::vector<3,int>(w,h,d);
         hi = tipl::vector<3,int>(-1,-1,-1);
-        for(int z = 0;z < dim[2];++z)
-        for(int y = 0;y < dim[1];++y)
-        for(int x = 0;x < dim[0];++x)
-            if(is_fg(I[tipl::voxel2index(x,y,z,I.shape())]))
+        for(int z = 0;z < d;++z)
+            if(slice_cnt[z])
             {
-                ++fg_count;
-                lo[0] = std::min(lo[0],x);hi[0] = std::max(hi[0],x);
-                lo[1] = std::min(lo[1],y);hi[1] = std::max(hi[1],y);
-                lo[2] = std::min(lo[2],z);hi[2] = std::max(hi[2],z);
+                fg_count += slice_cnt[z];
+                lo[0] = std::min(lo[0],z_xlo[z]);hi[0] = std::max(hi[0],z_xhi[z]);
+                lo[1] = std::min(lo[1],z_ylo[z]);hi[1] = std::max(hi[1],z_yhi[z]);
+                lo[2] = std::min(lo[2],z);       hi[2] = std::max(hi[2],z);
             }
     };
     scan_bbox();
@@ -1861,10 +1900,10 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     if(fg_count < 16 || hi[0] < lo[0] || hi[1] < lo[1] || hi[2] < lo[2])
         return false;
 
-    // dimensionless 4-span B-spline over foreground bbox with slice-preserving positive pooling
+    // 2) dimensionless 4-span B-spline setup and multithreaded positive-only block pooling
     constexpr int n_spans = 4;
     tipl::vector<3,int> bn,f,pn,sp,k;
-    tipl::vector<3,double> L,h;
+    tipl::vector<3,double> L,h_step;
     for(int a = 0;a < 3;++a)
     {
         bn[a] = hi[a]-lo[a]+1;
@@ -1877,10 +1916,11 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     {
         sp[a] = std::max(1,int(std::lround(double(n_spans)*L[a]/Lmax)));
         k[a] = sp[a]+3;
-        h[a] = (L[a]/Lmax)/double(sp[a]);
+        h_step[a] = (L[a]/Lmax)/double(sp[a]);
     }
-    const int kx = k[0],ky = k[1],kz = k[2],M = kx*ky*kz;
-    const size_t szM = size_t(M);
+    const int kx = k[0],ky = k[1],kz = k[2],kxy = kx*ky,kxy2 = kxy*kxy,M = kxy*kz;
+    const int pnx = pn[0],pny = pn[1],pnz = pn[2],pnxy = pnx*pny;
+    const size_t szM = size_t(M),P = size_t(pnz)*pnxy;
 
     struct basis1d{int i0;float b[4];};
     auto eval_1d = [&](double coord,int a) -> basis1d
@@ -1895,49 +1935,69 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
             r.b[j] *= inv;
         return r;
     };
+    std::vector<basis1d> pbx(pnx),pby(pny),pbz(pnz);
+    for(int px = 0;px < pnx;++px)
+        pbx[px] = eval_1d(std::min(double(bn[0]-1),(double(px)+0.5)*f[0]-0.5),0);
+    for(int py = 0;py < pny;++py)
+        pby[py] = eval_1d(std::min(double(bn[1]-1),(double(py)+0.5)*f[1]-0.5),1);
+    for(int pz = 0;pz < pnz;++pz)
+        pbz[pz] = eval_1d(std::min(double(bn[2]-1),(double(pz)+0.5)*f[2]-0.5),2);
 
-    struct sample_t{double y;basis1d x,y_,z;};
-    std::vector<sample_t> samples;
-    samples.reserve(size_t(pn[0])*pn[1]*pn[2]);
-    for(int pz = 0;pz < pn[2];++pz)
-    for(int py = 0;py < pn[1];++py)
-    for(int px = 0;px < pn[0];++px)
+    std::vector<double> grid_y(P,0.0),grid_bc(P,0.0),grid_w(P,0.0),grid_wt(P,0.0);
+    std::vector<unsigned char> grid_ok(P,0);
+    tipl::par_for(size_t(pnz),[&](size_t pz)
     {
-        double sum_val = 0.0;
-        size_t cnt = 0;
-        for(int z = lo[2]+pz*f[2];z < std::min(hi[2]+1,lo[2]+(pz+1)*f[2]);++z)
-        for(int y = lo[1]+py*f[1];y < std::min(hi[1]+1,lo[1]+(py+1)*f[1]);++y)
-        for(int x = lo[0]+px*f[0];x < std::min(hi[0]+1,lo[0]+(px+1)*f[0]);++x)
+        const int z0 = lo[2]+int(pz)*f[2],z1 = std::min(hi[2]+1,z0+f[2]);
+        const size_t p_slice = pz*pnxy;
+        for(int py = 0;py < pny;++py)
         {
-            const float val = I[tipl::voxel2index(x,y,z,I.shape())];
-            if(is_fg(val))
+            const int y0 = lo[1]+py*f[1],y1 = std::min(hi[1]+1,y0+f[1]);
+            const size_t p_row = p_slice+size_t(py)*pnx;
+            for(int px = 0;px < pnx;++px)
             {
-                sum_val += double(val);
-                ++cnt;
+                const int x0 = lo[0]+px*f[0],x1 = std::min(hi[0]+1,x0+f[0]);
+                double sum_val = 0.0;
+                size_t cnt = 0;
+                const float* sz = I.data()+size_t(z0)*plane+size_t(y0)*w;
+                for(int z = z0;z < z1;++z,sz += plane)
+                {
+                    const float* sy = sz;
+                    for(int y = y0;y < y1;++y,sy += w)
+                        for(int x = x0;x < x1;++x)
+                            if(is_fg(sy[x]))
+                            {
+                                sum_val += double(sy[x]);
+                                ++cnt;
+                            }
+                }
+                if(cnt > 0 && sum_val > 0.0)
+                {
+                    grid_y[p_row+px] = std::log(sum_val/double(cnt));
+                    grid_ok[p_row+px] = 1;
+                }
             }
         }
-        if(cnt > 0 && sum_val > 0.0)
-            samples.push_back({std::log(sum_val/double(cnt)),
-                               eval_1d(std::min(double(bn[0]-1),(double(px)+0.5)*f[0]-0.5),0),
-                               eval_1d(std::min(double(bn[1]-1),(double(py)+0.5)*f[1]-0.5),1),
-                               eval_1d(std::min(double(bn[2]-1),(double(pz)+0.5)*f[2]-0.5),2)});
-    }
-    const size_t N = samples.size();
+    });
+
+    std::vector<size_t> valid_idx;
+    std::vector<double> y_val;
+    valid_idx.reserve(P);
+    y_val.reserve(P);
+    for(size_t i = 0;i < P;++i)
+        if(grid_ok[i])
+        {
+            valid_idx.push_back(i);
+            y_val.push_back(grid_y[i]);
+        }
+    const size_t N = y_val.size();
     if(N < 16)
         return false;
 
-    std::vector<double> bc(N),res(N),w(N),tgt(N);
-    for(size_t i = 0;i < N;++i)
-        res[i] = samples[i].y;
-    const double y_med = tipl::median(res.begin(),res.end());
-    for(size_t i = 0;i < N;++i)
-    {
-        samples[i].y -= y_med;
-        res[i] -= y_med;
-    }
-    const double var0 = std::max(tipl::variance(res),0.01);
+    const double y_med = tipl::median(y_val.cbegin(),y_val.cend());
+    tipl::minus_constant(y_val.begin(),y_val.end(),y_med);
+    const double var0 = std::max(tipl::variance(y_val),0.01);
 
-    // normalized physical Hessian bending-energy matrix R_norm
+    // 3) normalized physical Hessian bending-energy matrix R_norm
     std::vector<double> R_norm(szM*szM,0.0);
     {
         auto cidx = [&](int x,int y,int z){return (z*ky+y)*kx+x;};
@@ -1947,8 +2007,8 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
             for(int b = a;b < len;++b)
                 R_norm[size_t(id[a])*szM+id[b]] += scale*cf[a]*cf[b];
         };
-        const double ih2[3] = {1.0/(h[0]*h[0]),1.0/(h[1]*h[1]),1.0/(h[2]*h[2])};
-        const double ihxy = 1.0/(h[0]*h[1]),ihxz = 1.0/(h[0]*h[2]),ihyz = 1.0/(h[1]*h[2]);
+        const double ih2[3] = {1.0/(h_step[0]*h_step[0]),1.0/(h_step[1]*h_step[1]),1.0/(h_step[2]*h_step[2])};
+        const double ihxy = 1.0/(h_step[0]*h_step[1]),ihxz = 1.0/(h_step[0]*h_step[2]),ihyz = 1.0/(h_step[1]*h_step[2]);
         for(int z = 0;z < kz;++z)
         for(int y = 0;y < ky;++y)
         for(int x = 0;x < kx;++x)
@@ -1966,91 +2026,158 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
             R_norm[size_t(col)*szM+r] = (R_norm[size_t(r)*szM+col] *= r_scale);
     }
 
+    // 4) separable multithreaded spline evaluation and exact B^T W B normal-equation solver
+    std::vector<double> bc(N),res(N),w_vec(N),tgt(N);
     auto eval_samples = [&](const std::vector<double>& c)
     {
+        tipl::par_for(size_t(pnz),[&](size_t pz)
+        {
+            const auto& bz = pbz[pz];
+            double cyx[49] = {};
+            for(int dz = 0;dz < 4;++dz)
+            {
+                const double wz = bz.b[dz];
+                const double* src = c.data()+size_t(bz.i0+dz)*kxy;
+                for(int idx = 0;idx < kxy;++idx)
+                    cyx[idx] += wz*src[idx];
+            }
+            const unsigned char* ok_row = grid_ok.data()+pz*pnxy;
+            double* bc_row = grid_bc.data()+pz*pnxy;
+            for(int py = 0;py < pny;++py,ok_row += pnx,bc_row += pnx)
+            {
+                const auto& by = pby[py];
+                double cx[7] = {};
+                for(int dy = 0;dy < 4;++dy)
+                {
+                    const double wy = by.b[dy];
+                    const double* src = cyx+size_t(by.i0+dy)*kx;
+                    for(int ax = 0;ax < kx;++ax)
+                        cx[ax] += wy*src[ax];
+                }
+                for(int px = 0;px < pnx;++px)
+                    if(ok_row[px])
+                    {
+                        const auto& bx = pbx[px];
+                        const double* p = cx+bx.i0;
+                        bc_row[px] = bx.b[0]*p[0]+bx.b[1]*p[1]+bx.b[2]*p[2]+bx.b[3]*p[3];
+                    }
+            }
+        });
         tipl::par_for<tipl::ranged>(N,[&](size_t beg,size_t end)
         {
             for(size_t i = beg;i < end;++i)
-            {
-                const auto& s = samples[i];
-                double val = 0.0;
-                for(int dz = 0;dz < 4;++dz)
-                {
-                    const int z_row = (s.z.i0+dz)*ky;
-                    double ysum = 0.0;
-                    for(int dy = 0;dy < 4;++dy)
-                    {
-                        const int r = (z_row+s.y_.i0+dy)*kx+s.x.i0;
-                        ysum += s.y_.b[dy]*(s.x.b[0]*c[r]+s.x.b[1]*c[r+1]+s.x.b[2]*c[r+2]+s.x.b[3]*c[r+3]);
-                    }
-                    val += s.z.b[dz]*ysum;
-                }
-                bc[i] = val;
-            }
+                bc[i] = grid_bc[valid_idx[i]];
         });
     };
 
-    const int n_threads = std::clamp<int>(tipl::max_thread_count,1,8);
-    std::vector<std::vector<double> > loc_A(n_threads,std::vector<double>(szM*szM));
-    std::vector<std::vector<double> > loc_rhs(n_threads,std::vector<double>(szM));
+    std::vector<double> Wxy(size_t(pnz)*kxy2),rxy(size_t(pnz)*kxy);
     std::vector<double> A(szM*szM),rhs(szM),piv(szM);
     std::initializer_list<size_t> mat_dim{szM,szM};
 
     auto solve_spline = [&](const std::vector<double>& target,const std::vector<double>* weight,
                             double reg_scale,std::vector<double>& c_out) -> bool
     {
-        for(int t = 0;t < n_threads;++t)
+        tipl::par_for<tipl::ranged>(N,[&](size_t beg,size_t end)
         {
-            std::fill(loc_A[t].begin(),loc_A[t].end(),0.0);
-            std::fill(loc_rhs[t].begin(),loc_rhs[t].end(),0.0);
-        }
-        tipl::par_for<tipl::ranged_with_id>(N,[&](size_t beg,size_t end,size_t tid)
-        {
-            double* tA = loc_A[tid].data();
-            double* tr = loc_rhs[tid].data();
-            double b[64];
-            int idx[64];
             for(size_t i = beg;i < end;++i)
             {
-                const auto& s = samples[i];
-                for(int dz = 0,p = 0;dz < 4;++dz)
+                const size_t pidx = valid_idx[i];
+                const double wi = weight ? (*weight)[i] : 1.0;
+                grid_w[pidx] = wi;
+                grid_wt[pidx] = wi*target[i];
+            }
+        });
+        // contract x then y per pz slice without touching per-sample 64-entry products
+        tipl::par_for(size_t(pnz),[&](size_t pz)
+        {
+            double* Wxy_z = Wxy.data()+pz*kxy2;
+            double* rxy_z = rxy.data()+pz*kxy;
+            std::fill_n(Wxy_z,kxy2,0.0);
+            std::fill_n(rxy_z,kxy,0.0);
+            const double* gw_row = grid_w.data()+pz*pnxy;
+            const double* gwt_row = grid_wt.data()+pz*pnxy;
+            for(int py = 0;py < pny;++py,gw_row += pnx,gwt_row += pnx)
+            {
+                double Wx[49] = {},rx[7] = {};
+                for(int px = 0;px < pnx;++px)
                 {
-                    const int z_row = (s.z.i0+dz)*ky;
-                    for(int dy = 0;dy < 4;++dy)
+                    const double wp = gw_row[px];
+                    if(wp == 0.0)
+                        continue;
+                    const double wtp = gwt_row[px];
+                    const auto& bx = pbx[px];
+                    double* wx_base = Wx+bx.i0*kx+bx.i0;
+                    for(int dx = 0;dx < 4;++dx,wx_base += kx)
                     {
-                        const double wyz = double(s.z.b[dz])*double(s.y_.b[dy]);
-                        const int r = (z_row+s.y_.i0+dy)*kx+s.x.i0;
-                        for(int dx = 0;dx < 4;++dx,++p)
-                        {
-                            idx[p] = r+dx;
-                            b[p] = wyz*double(s.x.b[dx]);
-                        }
+                        const double wb = wp*bx.b[dx];
+                        rx[bx.i0+dx] += wtp*bx.b[dx];
+                        for(int ddx = dx;ddx < 4;++ddx)
+                            wx_base[ddx] += wb*bx.b[ddx];
                     }
                 }
-                const double wi = weight ? (*weight)[i] : 1.0;
-                const double wti = wi*target[i];
-                for(int p = 0;p < 64;++p)
+                for(int ax = 0;ax < kx;++ax)
+                    for(int bx_i = ax+1;bx_i < kx;++bx_i)
+                        Wx[bx_i*kx+ax] = Wx[ax*kx+bx_i];
+                const auto& by = pby[py];
+                for(int dy = 0;dy < 4;++dy)
                 {
-                    const int r = idx[p];
-                    const double wp = wi*b[p];
-                    tr[r] += wti*b[p];
-                    double* row = tA+size_t(r)*szM;
-                    for(int q = p;q < 64;++q)
-                        row[idx[q]] += wp*b[q];
+                    const int ay = by.i0+dy;
+                    const float wy = by.b[dy];
+                    double* ry_dst = rxy_z+ay*kx;
+                    for(int ax = 0;ax < kx;++ax)
+                        ry_dst[ax] += wy*rx[ax];
+                    for(int ddy = dy;ddy < 4;++ddy)
+                    {
+                        const int by_i = by.i0+ddy;
+                        const double wyy = double(wy)*double(by.b[ddy]);
+                        double* dst = Wxy_z+size_t(ay)*kxy*kx+by_i*kx;
+                        const double* src = Wx;
+                        for(int ax = 0;ax < kx;++ax,dst += kxy,src += kx)
+                            for(int bx_i = 0;bx_i < kx;++bx_i)
+                                dst[bx_i] += wyy*src[bx_i];
+                    }
                 }
             }
-        },n_threads);
-
+            for(int ay = 0;ay < ky;++ay)
+                for(int by_i = ay+1;by_i < ky;++by_i)
+                {
+                    const double* src = Wxy_z+size_t(ay)*kxy*kx+by_i*kx;
+                    double* dst = Wxy_z+size_t(by_i)*kxy*kx+ay*kx;
+                    for(int ax = 0;ax < kx;++ax,src += kxy,++dst)
+                        for(int bx_i = 0,boff = 0;bx_i < kx;++bx_i,boff += kxy)
+                            dst[boff] = src[bx_i];
+                }
+        });
+        // contract z across slices; each az owns distinct upper-triangle rows of A and rhs
         std::fill(A.begin(),A.end(),0.0);
         std::fill(rhs.begin(),rhs.end(),0.0);
-        for(int t = 0;t < n_threads;++t)
+        tipl::par_for(size_t(kz),[&](size_t az_u)
         {
-            for(size_t col = 0;col < szM;++col)
-                rhs[col] += loc_rhs[t][col];
-            for(int r = 0;r < M;++r)
-                for(int col = r;col < M;++col)
-                    A[size_t(r)*szM+col] += loc_A[t][size_t(r)*szM+col];
-        }
+            const int az = int(az_u);
+            double* r_z = rhs.data()+size_t(az)*kxy;
+            double* a_z_base = A.data()+size_t(az)*kxy*szM;
+            const double* wxy_ptr = Wxy.data();
+            const double* rxy_ptr = rxy.data();
+            for(int pz = 0;pz < pnz;++pz,wxy_ptr += kxy2,rxy_ptr += kxy)
+            {
+                const auto& bz = pbz[pz];
+                const int dz = az-bz.i0;
+                if(dz < 0 || dz >= 4)
+                    continue;
+                const double wz = bz.b[dz];
+                for(int axy = 0;axy < kxy;++axy)
+                    r_z[axy] += wz*rxy_ptr[axy];
+                for(int ddz = dz;ddz < 4;++ddz)
+                {
+                    const double wzz = wz*double(bz.b[ddz]);
+                    double* a_dst = a_z_base+size_t(bz.i0+ddz)*kxy;
+                    const double* src = wxy_ptr;
+                    for(int axy = 0;axy < kxy;++axy,a_dst += szM,src += kxy)
+                        for(int bxy = (ddz == dz ? axy : 0);bxy < kxy;++bxy)
+                            a_dst[bxy] += wzz*src[bxy];
+                }
+            }
+        });
         const double inv_N = 1.0/double(N);
         for(int r = 0;r < M;++r)
         {
@@ -2069,18 +2196,16 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         return true;
     };
 
-    // 1-shot diagnostic fit separates unimodal (DWI) from multimodal (T1w/T2w)
+    // 5) 1-shot diagnostic fit separates unimodal (DWI) from multimodal (T1w/T2w)
     if(!prog(1,5))
         return false;
     constexpr double lam_map = 0.30;
     std::vector<double> c(szM,0.0),c_new(szM,0.0);
-    for(size_t i = 0;i < N;++i)
-        tgt[i] = samples[i].y;
-    if(!solve_spline(tgt,nullptr,lam_map*var0,c))
+    if(!solve_spline(y_val,nullptr,lam_map*var0,c))
         return false;
     eval_samples(c);
     for(size_t i = 0;i < N;++i)
-        res[i] = samples[i].y-bc[i];
+        res[i] = y_val[i]-bc[i];
 
     std::vector<double> rc;
     {
@@ -2095,55 +2220,74 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
             rc = res;
     }
 
+    const int n_threads = std::clamp<int>(tipl::max_thread_count,1,8);
+    struct em_acc{double nk[3],mk[3],sk[3],ll;};
+    std::vector<em_acc> t_acc(n_threads);
     constexpr double two_pi = 6.28318530717958647692;
     auto em3_step = [&](const std::vector<double>& vals,double mu[3],double sd[3],double pi[3],
                         double sd_floor,bool build_map) -> double
     {
-        double lp_b[3],iv2[3];
-        for(int k_ = 0;k_ < 3;++k_)
+        double lp_b[3],iv2[3],iv[3],mu_iv[3];
+        for(int c_i = 0;c_i < 3;++c_i)
         {
-            lp_b[k_] = std::log(std::max(pi[k_],1e-6))-0.5*std::log(two_pi*sd[k_]*sd[k_]);
-            iv2[k_] = 0.5/(sd[k_]*sd[k_]);
+            lp_b[c_i] = std::log(std::max(pi[c_i],1e-6))-0.5*std::log(two_pi*sd[c_i]*sd[c_i]);
+            iv[c_i] = 1.0/(sd[c_i]*sd[c_i]);
+            iv2[c_i] = 0.5*iv[c_i];
+            mu_iv[c_i] = mu[c_i]*iv[c_i];
         }
-        double nk[3] = {1e-9,1e-9,1e-9},mk[3] = {0,0,0},sk[3] = {0,0,0},sum_ll = 0.0;
-        for(size_t i = 0;i < vals.size();++i)
+        for(auto& a : t_acc)
+            a = {};
+        tipl::par_for<tipl::ranged_with_id>(vals.size(),[&](size_t beg,size_t end,size_t tid)
         {
-            const double x = vals[i];
-            double g[3];
-            for(int k_ = 0;k_ < 3;++k_)
-                g[k_] = lp_b[k_]-(x-mu[k_])*(x-mu[k_])*iv2[k_];
-            const double gm = std::max({g[0],g[1],g[2]});
-            double esum = 0.0;
-            for(int k_ = 0;k_ < 3;++k_)
-                esum += (g[k_] = std::exp(g[k_]-gm));
-            sum_ll += gm+std::log(esum);
-            const double inv = 1.0/esum;
-            for(int k_ = 0;k_ < 3;++k_)
+            em_acc acc = {};
+            for(size_t i = beg;i < end;++i)
             {
-                g[k_] *= inv;
-                nk[k_] += g[k_];
-                mk[k_] += g[k_]*x;
-                sk[k_] += g[k_]*x*x;
-            }
-            if(build_map)
-            {
-                double wi = 0.0,mu_w = 0.0;
-                for(int k_ = 0;k_ < 3;++k_)
+                const double x = vals[i];
+                double g[3];
+                for(int c_i = 0;c_i < 3;++c_i)
                 {
-                    const double iv = 2.0*iv2[k_];
-                    wi += g[k_]*iv;
-                    mu_w += g[k_]*mu[k_]*iv;
+                    const double dx = x-mu[c_i];
+                    g[c_i] = lp_b[c_i]-dx*dx*iv2[c_i];
                 }
-                w[i] = wi;
-                tgt[i] = samples[i].y-mu_w/std::max(wi,1e-12);
+                const double gm = std::max({g[0],g[1],g[2]});
+                double esum = 0.0;
+                for(int c_i = 0;c_i < 3;++c_i)
+                    esum += (g[c_i] = std::exp(g[c_i]-gm));
+                acc.ll += gm+std::log(esum);
+                const double inv = 1.0/esum;
+                for(int c_i = 0;c_i < 3;++c_i)
+                {
+                    g[c_i] *= inv;
+                    acc.nk[c_i] += g[c_i];
+                    acc.mk[c_i] += g[c_i]*x;
+                    acc.sk[c_i] += g[c_i]*x*x;
+                }
+                if(build_map)
+                {
+                    const double wi = g[0]*iv[0]+g[1]*iv[1]+g[2]*iv[2];
+                    w_vec[i] = wi;
+                    tgt[i] = y_val[i]-(g[0]*mu_iv[0]+g[1]*mu_iv[1]+g[2]*mu_iv[2])/std::max(wi,1e-12);
+                }
+            }
+            t_acc[tid] = acc;
+        },n_threads);
+        double nk[3] = {1e-9,1e-9,1e-9},mk[3] = {0,0,0},sk[3] = {0,0,0},sum_ll = 0.0;
+        for(const auto& a : t_acc)
+        {
+            sum_ll += a.ll;
+            for(int c_i = 0;c_i < 3;++c_i)
+            {
+                nk[c_i] += a.nk[c_i];
+                mk[c_i] += a.mk[c_i];
+                sk[c_i] += a.sk[c_i];
             }
         }
         const double tot = nk[0]+nk[1]+nk[2];
-        for(int k_ = 0;k_ < 3;++k_)
+        for(int c_i = 0;c_i < 3;++c_i)
         {
-            pi[k_] = nk[k_]/tot;
-            mu[k_] = mk[k_]/nk[k_];
-            sd[k_] = std::max(std::sqrt(std::max(0.0,sk[k_]/nk[k_]-mu[k_]*mu[k_])),sd_floor);
+            pi[c_i] = nk[c_i]/tot;
+            mu[c_i] = mk[c_i]/nk[c_i];
+            sd[c_i] = std::max(std::sqrt(std::max(0.0,sk[c_i]/nk[c_i]-mu[c_i]*mu[c_i])),sd_floor);
         }
         return sum_ll/double(vals.size());
     };
@@ -2157,10 +2301,10 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         mu3[0] = rcs[size_t(0.15*double(rcs.size()-1))];
         mu3[1] = rcs[size_t(0.50*double(rcs.size()-1))];
         mu3[2] = rcs[size_t(0.85*double(rcs.size()-1))];
-        for(int k_ = 0;k_ < 3;++k_)
+        for(int c_i = 0;c_i < 3;++c_i)
         {
-            sd3[k_] = std::max(sd0/3.0,0.03);
-            pi3[k_] = 1.0/3.0;
+            sd3[c_i] = std::max(sd0/3.0,0.03);
+            pi3[c_i] = 1.0/3.0;
         }
         for(int it = 0;it < 15;++it)
             ll3 = em3_step(rc,mu3,sd3,pi3,0.03,false);
@@ -2169,39 +2313,49 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     if(ll3-ll1 < 0.015)
     {
         // unimodal Huber IRLS
-        for(size_t i = 0;i < N;++i)
-            tgt[i] = samples[i].y;
         for(int it = 0;it < 3;++it)
         {
             if(!prog(it,3))
                 return false;
             eval_samples(c);
-            for(size_t i = 0;i < N;++i)
-                res[i] = samples[i].y-bc[i];
+            tipl::par_for<tipl::ranged>(N,[&](size_t beg,size_t end)
+            {
+                for(size_t i = beg;i < end;++i)
+                    res[i] = y_val[i]-bc[i];
+            });
             const double rmed = tipl::median(res.cbegin(),res.cend());
             const double mad = std::max(1.4826*tipl::median_absolute_deviation(res.cbegin(),res.cend(),rmed),0.03);
-            const double inv_mad2 = 1.0/(mad*mad);
-            for(size_t i = 0;i < N;++i)
-                w[i] = std::min(1.0,(1.5*mad)/std::max(std::abs(res[i]),1e-6))*inv_mad2;
-            if(!solve_spline(tgt,&w,lam_map,c))
+            const double inv_mad2 = 1.0/(mad*mad),c15 = 1.5*mad,c15_inv2 = c15*inv_mad2;
+            tipl::par_for<tipl::ranged>(N,[&](size_t beg,size_t end)
+            {
+                for(size_t i = beg;i < end;++i)
+                {
+                    const double a = std::abs(res[i]);
+                    w_vec[i] = a > c15 ? c15_inv2/a : inv_mad2;
+                }
+            });
+            if(!solve_spline(y_val,&w_vec,lam_map,c))
                 return false;
         }
     }
     else
     {
         // multimodal MAP-EM
-        for(int k_ = 0;k_ < 3;++k_)
-            sd3[k_] = std::max(sd3[k_],0.08);
+        for(int c_i = 0;c_i < 3;++c_i)
+            sd3[c_i] = std::max(sd3[c_i],0.08);
         constexpr int max_iters = 30;
         for(int it = 0;it < max_iters;++it)
         {
             if(!prog(it,max_iters))
                 return false;
             eval_samples(c);
-            for(size_t i = 0;i < N;++i)
-                res[i] = samples[i].y-bc[i];
+            tipl::par_for<tipl::ranged>(N,[&](size_t beg,size_t end)
+            {
+                for(size_t i = beg;i < end;++i)
+                    res[i] = y_val[i]-bc[i];
+            });
             em3_step(res,mu3,sd3,pi3,0.08,true);
-            if(!solve_spline(tgt,&w,lam_map,c_new))
+            if(!solve_spline(tgt,&w_vec,lam_map,c_new))
                 return false;
             double diff2 = 0.0,norm2 = 0.0;
             for(size_t m = 0;m < szM;++m)
@@ -2216,7 +2370,7 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         }
     }
 
-    // separable full-resolution evaluation, gain clamping, and foreground zero-mean anchoring
+    // 6) separable full-resolution evaluation, gain clamping, and foreground zero-mean anchoring
     if(!prog(4,5))
         return false;
     eval_samples(c);
@@ -2227,58 +2381,60 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     for(double& val : c)
         val -= bc_mean;
 
-    std::vector<basis1d> tx(dim[0]),ty(dim[1]),tz(dim[2]);
-    for(int x = 0;x < dim[0];++x)
+    std::vector<basis1d> tx(w),ty(h),tz(d);
+    for(int x = 0;x < w;++x)
         tx[x] = eval_1d(double(x-lo[0]),0);
-    for(int y = 0;y < dim[1];++y)
+    for(int y = 0;y < h;++y)
         ty[y] = eval_1d(double(y-lo[1]),1);
-    for(int z = 0;z < dim[2];++z)
+    for(int z = 0;z < d;++z)
         tz[z] = eval_1d(double(z-lo[2]),2);
 
     log_bias_field.resize(I.shape());
     const float max_log = std::log(6.0f);
-    tipl::par_for(size_t(dim[2]),[&](size_t z)
+    std::vector<double> z_sum(d,0.0);
+    tipl::par_for(size_t(d),[&](size_t z)
     {
         const auto& pz = tz[z];
-        std::vector<double> c_yx(size_t(ky)*kx,0.0),c_x(size_t(dim[1])*kx,0.0);
+        std::vector<double> c_yx(kxy,0.0),c_x(size_t(h)*kx,0.0);
         for(int dz = 0;dz < 4;++dz)
         {
             const double wz = pz.b[dz];
-            const double* cz = c.data()+size_t(pz.i0+dz)*ky*kx;
-            for(size_t idx = 0;idx < size_t(ky)*kx;++idx)
+            const double* cz = c.data()+size_t(pz.i0+dz)*kxy;
+            for(int idx = 0;idx < kxy;++idx)
                 c_yx[idx] += wz*cz[idx];
         }
-        for(int y = 0;y < dim[1];++y)
+        double* cx_dst = c_x.data();
+        for(int y = 0;y < h;++y,cx_dst += kx)
         {
             const auto& py = ty[y];
-            double* dst = c_x.data()+size_t(y)*kx;
             for(int dy = 0;dy < 4;++dy)
             {
                 const double wy = py.b[dy];
                 const double* src = c_yx.data()+size_t(py.i0+dy)*kx;
                 for(int ix = 0;ix < kx;++ix)
-                    dst[ix] += wy*src[ix];
+                    cx_dst[ix] += wy*src[ix];
             }
         }
-        float* out_z = log_bias_field.data()+z*I.shape().plane_size();
-        for(int y = 0;y < dim[1];++y)
-        {
-            const double* row_cx = c_x.data()+size_t(y)*kx;
-            float* out_y = out_z+size_t(y)*dim[0];
-            for(int x = 0;x < dim[0];++x)
+        const double* row_cx = c_x.data();
+        const float* in_y = I.data()+z*plane;
+        float* out_y = log_bias_field.data()+z*plane;
+        double slice_fg_sum = 0.0;
+        for(int y = 0;y < h;++y,row_cx += kx,in_y += w,out_y += w)
+            for(int x = 0;x < w;++x)
             {
                 const auto& px = tx[x];
                 const double* p = row_cx+px.i0;
-                const float val = float(px.b[0]*p[0]+px.b[1]*p[1]+px.b[2]*p[2]+px.b[3]*p[3]);
-                out_y[x] = std::clamp(val,-max_log,max_log);
+                const float val = std::clamp(float(px.b[0]*p[0]+px.b[1]*p[1]+px.b[2]*p[2]+px.b[3]*p[3]),-max_log,max_log);
+                out_y[x] = val;
+                if(is_fg(in_y[x]))
+                    slice_fg_sum += double(val);
             }
-        }
+        z_sum[z] = slice_fg_sum;
     });
 
     double fg_sum = 0.0;
-    for(size_t i = 0;i < n_vox;++i)
-        if(is_fg(I[i]))
-            fg_sum += double(log_bias_field[i]);
+    for(double s : z_sum)
+        fg_sum += s;
     tipl::minus_constant(log_bias_field.begin(),log_bias_field.end(),float(fg_sum/double(fg_count)));
     return true;
 }
@@ -2322,8 +2478,7 @@ bool src_data::correct_bias_field(void)
         }
         if(prog.aborted())
             return false;
-        for(auto& each : bias_field)
-            each = std::exp(-each);
+        tipl::par_for(bias_field.size(),[&](size_t i){bias_field[i] = std::exp(-bias_field[i]);});
         tipl::out() << "correcting image signals";
         tipl::par_for(src_dwi_data.size(),[&](size_t index)
         {
