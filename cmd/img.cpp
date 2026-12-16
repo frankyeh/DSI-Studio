@@ -6,10 +6,9 @@
 std::map<std::string,std::string> dicom_dictionary;
 extern std::vector<std::vector<std::string> > unet_http;
 bool download_unet_model(tipl::ml3d::tissue_seg& unet,const std::string& name);
-bool estimate_bias_field(tipl::image<3> I,
-                        tipl::image<3,unsigned char> mask,
-                        tipl::image<3>& log_bias_field,
-                        const tipl::vector<3>& spacing);
+bool estimate_bias_field(const tipl::image<3>& I,
+                         tipl::image<3>& log_bias_field,
+                         const tipl::vector<3>& vs);
 bool variant_image::command(std::string cmd,std::string param1)
 {
     bool result = true;
@@ -21,23 +20,21 @@ bool variant_image::command(std::string cmd,std::string param1)
     {
         if(cmd == "bias_field_correction")
         {
-            float prev_max = tipl::max_value(I);
-            auto mask = I > 0;
-            for(size_t i = 0;i < 10;++i)
+            tipl::image<3> bias_field;
+            if(!estimate_bias_field(tipl::image<3>(I),bias_field,vs))
+                return error_msg = "failed to estimate bias field",result = false,void();
+            using pixel_t = typename std::decay_t<decltype(I)>::value_type;
+            tipl::par_for(I.size(),[&](size_t idx)
             {
-                tipl::image<3> bias_field;
-                if(!estimate_bias_field(I,mask,bias_field,tipl::vector<3>(1.0f,vs[0]/vs[1],vs[0]/vs[2])))
-                    return result = false,void();
-                for(auto& each : bias_field)
-                    each = std::exp(-each);
-                auto J = I;
-                J *= bias_field;
-                float cur_max = tipl::max_value(J);
-                if(cur_max > prev_max)
-                    return;
-                prev_max = cur_max;
-                I.swap(J);
-            }
+                double v = double(I[idx]) * std::exp(-double(bias_field[idx]));
+                if constexpr(std::is_floating_point_v<pixel_t>)
+                    I[idx] = pixel_t(v);
+                else
+                {
+                    constexpr double hi = double(std::numeric_limits<pixel_t>::max());
+                    I[idx] = pixel_t(std::clamp(std::round(v),0.0,hi));
+                }
+            });
             return;
         }
 
