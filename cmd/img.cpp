@@ -78,12 +78,15 @@ bool variant_image::command(std::string cmd,std::string param1)
             return;
         }
 
-        if(cmd == "rotate_to_image" || cmd == "warp_to_image" || cmd == "apply_to_image")
+        if(cmd == "rotate_to_image" || cmd == "warp_to_image" || cmd == "brain_reg" || cmd == "apply_to_image")
         {
-            tipl::io::gz_nifti nii(param1,std::ios::in);
+            const bool brain_reg = cmd == "brain_reg";
+            const auto parts = brain_reg ? tipl::split(param1,'\n') : std::vector<std::string>{param1};
+            tipl::io::gz_nifti nii(parts[0],std::ios::in);
             if(!nii)
                 return error_msg = nii.error_msg,result = false,void();
 
+            tipl::image<3,unsigned char> seg_nat;
             if(cmd == "apply_to_image")
             {
                 if(r.r.front() == 0.0f)
@@ -95,7 +98,6 @@ bool variant_image::command(std::string cmd,std::string param1)
             }
             else
             {
-                const bool warp = cmd[0] == 'w';
                 r.clear();
                 r.Ivs = vs; r.IR = T; r.Is_is_mni = is_mni;
 
@@ -107,14 +109,82 @@ bool variant_image::command(std::string cmd,std::string param1)
 
                 tipl::io::apply_flip_swap_seq(I,tipl::io::toLPS(tipl::vector<3,int>(I.shape()).begin(),r.Ivs.begin(),r.IR.begin()));
                 r.Is = I.shape();
-                r.I[0] = tipl::reg::subject_image_pre(tipl::image<3>(I));
                 r.It[0] = tipl::reg::template_image_pre(std::move(It));
-                r.linear_param.reg_type = warp ? tipl::reg::affine : tipl::reg::rigid_body;
-                r.linear_param.cost_type = warp ? tipl::reg::corr : tipl::reg::mutual_info;
+
                 bool terminated = false;
-                r.linear_reg(terminated);
-                if(!terminated && warp)
-                    r.nonlinear_reg(terminated);
+                if(brain_reg)
+                {
+                    if(parts.size() < 2 || parts[1].empty())
+                        return error_msg = "missing model for brain_reg",result = false,void();
+                    tipl::ml3d::tissue_seg unet;
+                    if(!download_unet_model(unet,std::filesystem::path(parts[1]).stem().string()))
+                        return error_msg = unet.error_msg,result = false,void();
+
+                    tipl::image<3> I_fh(I);
+                    auto mask_brain = [&](const tipl::image<3,unsigned char>& label)
+                    {
+                        tipl::image<3> brain(I_fh);
+                        tipl::preserve(brain,label);
+                        return tipl::reg::subject_image_pre(std::move(brain));
+                    };
+
+                    // 1) rough U-Net brain extraction on fullhead LPS image
+                    if(!unet.forward(I_fh,r.Ivs))
+                        return error_msg = unet.error_msg,result = false,void();
+                    if(!tipl::max_value(unet.data.label))
+                        return error_msg = "empty first U-Net brain mask",result = false,void();
+                    r.I[0] = mask_brain(unet.data.label);
+
+                    // 2) brain-only 12-DOF MI affine registration (keep r.It[0] unmasked for step 4)
+                    r.match_fov = false;
+                    r.linear_param = {tipl::reg::affine,tipl::reg::mutual_info,tipl::reg::large_bound};
+                    r.linear_reg(terminated);
+                    r.match_fov = true;
+                    if(terminated)
+                        return error_msg = "aborted",result = false,void();
+
+                    // 3) refined U-Net in standard template scale, pulled back to native space
+                    unet.data.mask.clear();
+                    unet.data.fg_prob.clear();
+                    unet.data.model_dim = unet.dim;
+                    unet.data.model_vs = unet.vs;
+                    if(!unet.forward(tipl::resample(I_fh,r.Its,r.T()),r.Itvs))
+                        return error_msg = unet.error_msg,result = false,void();
+                    seg_nat = tipl::resample<tipl::interpolation::nearest>(unet.data.label,r.Is,r.invT());
+                    if(!tipl::max_value(seg_nat))
+                        return error_msg = "empty refined U-Net brain mask",result = false,void();
+                    r.I[0] = mask_brain(seg_nat);
+
+                    // 4) zero non-rigid params, align brain centroids, refine 6-DOF MI locally
+                    auto centroid_offset = [](const auto& img,const tipl::vector<3>& img_vs)
+                    {
+                        auto cm = tipl::center_of_mass_binary(img);
+                        tipl::vector<3> p;
+                        for(int d = 0;d < 3;++d)
+                            p[d] = (cm[d]-0.5f*float(img.shape()[d]))*img_vs[d];
+                        return p;
+                    };
+                    std::fill(r.arg.scaling,r.arg.scaling+3,1.0f);
+                    std::fill(r.arg.affine,r.arg.affine+3,0.0f);
+                    float R[9];
+                    tipl::rotation_matrix(r.arg.rotation,R,tipl::vdim<3>());
+                    const auto pf = centroid_offset(r.It[0],r.Itvs),pt = centroid_offset(seg_nat,r.Ivs);
+                    for(int c = 0;c < 3;++c)
+                        r.arg.translocation[c] = R[c]*pt[0]+R[3+c]*pt[1]+R[6+c]*pt[2]-pf[c];
+
+                    r.linear_param = {tipl::reg::rigid_body,tipl::reg::mutual_info,tipl::reg::narrow_bound};
+                    r.linear_reg(terminated);
+                }
+                else
+                {
+                    const bool warp = cmd[0] == 'w';
+                    r.I[0] = tipl::reg::subject_image_pre(tipl::image<3>(I));
+                    r.linear_param.reg_type = warp ? tipl::reg::affine : tipl::reg::rigid_body;
+                    r.linear_param.cost_type = warp ? tipl::reg::corr : tipl::reg::mutual_info;
+                    r.linear_reg(terminated);
+                    if(!terminated && warp)
+                        r.nonlinear_reg(terminated);
+                }
                 if(terminated)
                     return error_msg = "aborted",result = false,void();
 
@@ -125,8 +195,16 @@ bool variant_image::command(std::string cmd,std::string param1)
             I = is_label ?
                        r.template apply_warping<true,tipl::interpolation::majority>(I) :
                        r.template apply_warping<true,tipl::interpolation::linear>(I);
-            tipl::io::apply_flip_swap_seq(I,tipl::io::get_flip_swap_seq(T),true);
+            auto flip_seq = tipl::io::get_flip_swap_seq(T);
+            tipl::io::apply_flip_swap_seq(I,flip_seq,true);
             shape = I.shape();
+            if(parts.size() > 2 && !parts[2].empty() && !seg_nat.empty())
+            {
+                auto seg_wp = r.template apply_warping<true,tipl::interpolation::nearest>(seg_nat);
+                tipl::io::apply_flip_swap_seq(seg_wp,flip_seq,true);
+                if(!(tipl::io::gz_nifti(parts[2],std::ios::out) << vs << T << is_mni << seg_wp << [&](const std::string& e){error_msg = e;}))
+                    result = false;
+            }
             return;
         }
         result = is_label ? tipl::command<void,tipl::majority,tipl::io::gz_nifti>(I,vs,T,is_mni,cmd,param1,error_msg) :
@@ -545,11 +623,11 @@ int img(tipl::program_option<tipl::out>& po)
         for(auto& cmd : tipl::split(po.get("cmd","info"),'+'))
         {
             auto param = get_param(cmd,true);
-            if(cmd == "brain_extraction" || cmd == "segmentation" || cmd == "deface")
+            const std::string cmd_log = param.empty() ? cmd : cmd+","+param;
+            if(cmd == "brain_extraction" || cmd == "segmentation" || cmd == "deface" || cmd == "brain_reg")
             {
-                if(po.has("model"))
-                    param = po.get("model");
-                if(param.empty())
+                std::string model = po.has("model") ? po.get("model") : (cmd == "brain_reg" ? std::string() : param);
+                if(model.empty())
                 {
                     tipl::out() << "please specify model name using --model=[model file path], available models:";
                     for(const auto& each : unet_http)
@@ -557,7 +635,14 @@ int img(tipl::program_option<tipl::out>& po)
                             tipl::out() << tipl::remove_all_suffix(std::filesystem::path(each2).filename().string());
                     return 0;
                 }
-
+                if(cmd == "brain_reg")
+                {
+                    if(param.empty())
+                        return tipl::error() << "please specify target template for brain_reg",1;
+                    param += "\n"+model+(po.has("output_seg") ? "\n"+po.get("output_seg") : std::string());
+                }
+                else
+                    param = std::move(model);
             }
             if(cmd == "info")
             {
@@ -568,7 +653,7 @@ int img(tipl::program_option<tipl::out>& po)
                 tipl::out() << var_image.info;
                 continue;
             }
-            tipl::out() << std::string(param.empty() ? cmd : cmd+","+param);
+            tipl::out() << cmd_log;
             if(!var_image.command(cmd,param))
                 return tipl::error() << var_image.error_msg,1;
         }
