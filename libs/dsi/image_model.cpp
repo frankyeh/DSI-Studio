@@ -1732,17 +1732,7 @@ bool src_data::align_acpc(float reso,const src_data* space,const std::vector<tis
         error_msg = "Failed to align subject data to template.";
         return false;
     }
-    // rigid output: the rotation of the affine fit, with the template center kept at the same subject location (R t' = M t)
-    {
-        float M[9],R[9];
-        tipl::rotation_scaling_affine_matrix(arg.rotation,arg.scaling,arg.affine,M,tipl::vdim<3>());
-        tipl::rotation_matrix(arg.rotation,R,tipl::vdim<3>());
-        tipl::mat::transpose(R,tipl::dim<3,3>());
-        auto t = tipl::vector<3>(arg.translocation).rotate(M).rotate(R);
-        std::copy(t.begin(),t.end(),arg.translocation);
-        std::fill_n(arg.scaling,3,1.0f);
-        std::fill_n(arg.affine,3,0.0f);
-    }
+    arg.to_rigid(); // rigid output: the rotation nearest the affine fit, the template center kept at the same subject location
     tipl::shape<3> new_geo = space ? space->voxel.dim : tipl::shape<3>(I.width()*Ivs[0]/reso,I.height()*Ivs[1]/reso,I.depth()*Ivs[2]/reso);
     tipl::vector<3> new_vs = space ? space->voxel.vs : tipl::v(reso,reso,reso);
     auto T = tipl::transformation_matrix<float>(arg,new_geo,new_vs,J.shape(),Jvs);
