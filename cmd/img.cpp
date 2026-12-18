@@ -155,7 +155,7 @@ bool variant_image::command(std::string cmd,std::string param1)
                         return error_msg = "empty refined U-Net brain mask",result = false,void();
                     r.I[0] = mask_brain(seg_nat);
 
-                    // 4) zero non-rigid params, align brain centroids, refine 6-DOF MI locally
+                    // 4) rigid part of the affine fit, brain centroids aligned, refine 6-DOF MI locally
                     auto centroid_offset = [](const auto& img,const tipl::vector<3>& img_vs)
                     {
                         auto cm = tipl::center_of_mass_binary(img);
@@ -164,8 +164,7 @@ bool variant_image::command(std::string cmd,std::string param1)
                             p[d] = (cm[d]-0.5f*float(img.shape()[d]))*img_vs[d];
                         return p;
                     };
-                    std::fill(r.arg.scaling,r.arg.scaling+3,1.0f);
-                    std::fill(r.arg.affine,r.arg.affine+3,0.0f);
+                    r.arg.to_rigid();
                     float R[9];
                     tipl::rotation_matrix(r.arg.rotation,R,tipl::vdim<3>());
                     const auto pf = centroid_offset(r.It[0],r.Itvs),pt = centroid_offset(seg_nat,r.Ivs);
