@@ -1870,7 +1870,7 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         return false;
 
     // 2) dimensionless 4-span B-spline setup and occupancy-weighted mean-of-log block pooling
-    constexpr int n_spans = 4,k_max = n_spans+3;
+    static constexpr int n_spans = 4,k_max = n_spans+3;
     tipl::vector<3,int> bn,f,pn,sp,k;
     tipl::vector<3,double> L,h_step;
     for(int a = 0;a < 3;++a)

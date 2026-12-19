@@ -473,7 +473,12 @@ jobs:
         run: |
           cmake --version
           ninja --version || brew install ninja
-          ccache --version || brew install ccache
+          if [ "$RUNNER_ARCH" = X64 ]; then
+            # Intel Homebrew builds ccache and its dependencies from source.
+            sed -i '' '/-DCMAKE_.*_COMPILER_LAUNCHER=ccache/d' build_mac.sh
+          else
+            ccache --version || brew install ccache
+          fi
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -481,6 +486,7 @@ jobs:
           modules: qtcharts
           cache: true
       - name: Cache ccache
+        if: runner.arch != 'X64'
         uses: actions/cache@v4
         with:
           path: ~/.ccache
