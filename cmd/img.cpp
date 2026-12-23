@@ -40,35 +40,10 @@ bool variant_image::command(std::string cmd,std::string param1)
             if(dim4 > 1)
                 return error_msg = "brain bias correction does not support 4D images",result = false,void();
 
-            // parse model name and optional scalp scale (default 0.5)
-            std::string model_name = param1,scale_str;
-            if(auto sep = param1.find('\n');sep != std::string::npos)
-            {
-                model_name = param1.substr(0,sep);
-                scale_str = param1.substr(sep+1);
-            }
-            else if(auto csep = param1.find(',');csep != std::string::npos)
-            {
-                model_name = param1.substr(0,csep);
-                scale_str = param1.substr(csep+1);
-            }
-            if(model_name.empty())
+            const auto parts = tipl::split(param1,'\n');
+            if(parts.empty() || parts[0].empty())
                 return error_msg = "missing model for brain_bias_correction",result = false,void();
-            double scalp_scale = 0.5;
-            if(!scale_str.empty())
-            {
-                size_t parsed_len = 0;
-                try
-                {
-                    scalp_scale = std::stod(scale_str,&parsed_len);
-                }
-                catch(...)
-                {
-                    return error_msg = "invalid scalp scale: " + scale_str,result = false,void();
-                }
-                if(parsed_len != scale_str.size() || !std::isfinite(scalp_scale) || scalp_scale < 0.0)
-                    return error_msg = "invalid scalp scale: " + scale_str,result = false,void();
-            }
+            const double scalp_scale = parts.size() > 1 && !parts[1].empty() ? std::stod(parts[1]) : 0.5;
 
             // sanitize input to finite non-negative float (handles negative values / negative scl_inter)
             const size_t n_vox = I.size();
@@ -86,9 +61,9 @@ bool variant_image::command(std::string cmd,std::string param1)
             tipl::ml3d::tissue_seg unet;
             auto flip_swap_seq = tipl::io::toLPS(tipl::vector<3,int>(J.shape()).begin(),unet_vs.begin(),T_lps.begin());
             tipl::io::apply_flip_swap_seq(J,flip_swap_seq);
-            const bool model_ok = std::filesystem::is_regular_file(model_name) ?
-                unet.load_model<tipl::io::gz_mat_read>(model_name) :
-                download_unet_model(unet,std::filesystem::path(model_name).stem().string());
+            const bool model_ok = std::filesystem::is_regular_file(parts[0]) ?
+                unet.load_model<tipl::io::gz_mat_read>(parts[0]) :
+                download_unet_model(unet,std::filesystem::path(parts[0]).stem().string());
             if(!model_ok || !unet.forward(std::move(J),unet_vs))
                 return error_msg = unet.error_msg,result = false,void();
             tipl::io::apply_flip_swap_seq(unet.data.fg_prob,flip_swap_seq,true);
@@ -158,7 +133,7 @@ bool variant_image::command(std::string cmd,std::string param1)
                     const double s = double(I_pos[idx])*(1.0-double(fg_prob[idx]));
                     v += std::min(s,s_ref)*s_gain;
                 }
-                out[idx] = static_cast<unsigned char>(std::clamp(std::round(v),0.0,255.0));
+                out[idx] = uint8_t(std::clamp(std::round(v),0.0,255.0));
             });
 
             I.clear();
