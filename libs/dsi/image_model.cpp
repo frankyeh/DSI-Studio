@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <charconv>
+#include <numeric>
 
 bool load_4d_nii(const std::filesystem::path& file_name,std::vector<std::shared_ptr<DwiHeader> >& dwi_files,
                  bool search_bvalbvec,bool must_have_bval_bvec,std::string& error_msg);
@@ -1776,12 +1777,18 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
         v[a] = (vs[a] > 0.0f && std::isfinite(vs[a])) ? double(vs[a]) : 1.0;
 
     // 1) corner-based air threshold and multithreaded foreground bounding box
-    const size_t step = std::max<size_t>(1,n_vox/50000);
+    size_t step = std::max<size_t>(1,n_vox/50000);
+    while(step > 1 && std::gcd(step,plane) > 1)
+        ++step;
     std::vector<double> pos;
     pos.reserve(65536);
     for(size_t i = 0;i < n_vox;i += step)
         if(std::isfinite(I[i]) && I[i] > 0.0f)
             pos.push_back(double(I[i]));
+    if(pos.empty() && step > 1)
+        for(size_t i = 0;i < n_vox;++i)
+            if(std::isfinite(I[i]) && I[i] > 0.0f)
+                pos.push_back(double(I[i]));
     if(pos.empty())
         return false;
 

@@ -35,6 +35,137 @@ bool variant_image::command(std::string cmd,std::string param1)
             return;
         }
 
+        if(cmd == "brain_bias_correction")
+        {
+            if(dim4 > 1)
+                return error_msg = "brain bias correction does not support 4D images",result = false,void();
+
+            // parse model name and optional scalp scale (default 0.5)
+            std::string model_name = param1,scale_str;
+            if(auto sep = param1.find('\n');sep != std::string::npos)
+            {
+                model_name = param1.substr(0,sep);
+                scale_str = param1.substr(sep+1);
+            }
+            else if(auto csep = param1.find(',');csep != std::string::npos)
+            {
+                model_name = param1.substr(0,csep);
+                scale_str = param1.substr(csep+1);
+            }
+            if(model_name.empty())
+                return error_msg = "missing model for brain_bias_correction",result = false,void();
+            double scalp_scale = 0.5;
+            if(!scale_str.empty())
+            {
+                size_t parsed_len = 0;
+                try
+                {
+                    scalp_scale = std::stod(scale_str,&parsed_len);
+                }
+                catch(...)
+                {
+                    return error_msg = "invalid scalp scale: " + scale_str,result = false,void();
+                }
+                if(parsed_len != scale_str.size() || !std::isfinite(scalp_scale) || scalp_scale < 0.0)
+                    return error_msg = "invalid scalp scale: " + scale_str,result = false,void();
+            }
+
+            // sanitize input to finite non-negative float (handles negative values / negative scl_inter)
+            const size_t n_vox = I.size();
+            tipl::image<3> I_pos(I.shape());
+            tipl::par_for(n_vox,[&](size_t idx)
+            {
+                float v = float(I[idx]);
+                I_pos[idx] = (std::isfinite(v) && v > 0.0f) ? v : 0.0f;
+            });
+
+            // 1) UNet soft brain mask in native orientation (permute local vs with axes)
+            auto J = I_pos;
+            auto unet_vs = vs;
+            auto T_lps = T;
+            tipl::ml3d::tissue_seg unet;
+            auto flip_swap_seq = tipl::io::toLPS(tipl::vector<3,int>(J.shape()).begin(),unet_vs.begin(),T_lps.begin());
+            tipl::io::apply_flip_swap_seq(J,flip_swap_seq);
+            const bool model_ok = std::filesystem::is_regular_file(model_name) ?
+                unet.load_model<tipl::io::gz_mat_read>(model_name) :
+                download_unet_model(unet,std::filesystem::path(model_name).stem().string());
+            if(!model_ok || !unet.forward(std::move(J),unet_vs))
+                return error_msg = unet.error_msg,result = false,void();
+            tipl::io::apply_flip_swap_seq(unet.data.fg_prob,flip_swap_seq,true);
+            auto& fg_prob = unet.data.fg_prob;
+            if(fg_prob.shape() != I_pos.shape())
+                return error_msg = "brain mask shape mismatch",result = false,void();
+            tipl::upper_lower_threshold(fg_prob,0.0f,1.0f);
+
+            // 2) brain-only bias field estimation (hard mask avoids log-attenuation bias at soft boundary)
+            tipl::image<3> brain(I_pos.shape());
+            tipl::par_for(n_vox,[&](size_t idx)
+            {
+                brain[idx] = fg_prob[idx] > 0.5f ? I_pos[idx] : 0.0f;
+            });
+            tipl::image<3> bias_field;
+            if(!estimate_bias_field(brain,bias_field,vs))
+                return error_msg = "failed to estimate bias field",result = false,void();
+            tipl::par_for(n_vox,[&](size_t idx)
+            {
+                brain[idx] = float(double(I_pos[idx])*double(fg_prob[idx])*std::exp(-double(bias_field[idx])));
+            });
+
+            // 3) 99.5th-percentile reference for brain and optional scalp residual
+            auto percentile_995 = [](std::vector<float>& vals) -> double
+            {
+                if(vals.empty())
+                    return 0.0;
+                auto pos = vals.begin()+std::min<size_t>(size_t(double(vals.size())*0.995),vals.size()-1);
+                std::nth_element(vals.begin(),pos,vals.end());
+                return double(*pos);
+            };
+            std::vector<float> brain_vals,scalp_vals;
+            brain_vals.reserve(n_vox/4);
+            if(scalp_scale > 0.0)
+                scalp_vals.reserve(n_vox/4);
+            for(size_t idx = 0;idx < n_vox;++idx)
+            {
+                const float p = fg_prob[idx];
+                if(p > 0.5f)
+                {
+                    if(brain[idx] > 0.0f)
+                        brain_vals.push_back(brain[idx]);
+                }
+                else if(scalp_scale > 0.0)
+                {
+                    const float s = I_pos[idx]*(1.0f-p);
+                    if(s > 0.0f)
+                        scalp_vals.push_back(s);
+                }
+            }
+            const double b_p995 = percentile_995(brain_vals);
+            if(b_p995 <= 0.0)
+                return error_msg = "empty brain mask",result = false,void();
+            const double b_gain = 255.0/b_p995;
+
+            const double s_p995 = scalp_scale > 0.0 ? percentile_995(scalp_vals) : 0.0;
+            const double s_ref = s_p995 > 0.0 ? std::max(s_p995,scalp_scale*b_p995) : 0.0;
+            const double s_gain = s_ref > 0.0 ? scalp_scale*255.0/s_ref : 0.0;
+
+            // 4) combine normalized brain + scaled scalp into uint8
+            tipl::image<3,unsigned char,tipl::buffer_container> out(I_pos.shape());
+            tipl::par_for(n_vox,[&](size_t idx)
+            {
+                double v = std::min(double(brain[idx]),b_p995)*b_gain;
+                if(s_gain > 0.0)
+                {
+                    const double s = double(I_pos[idx])*(1.0-double(fg_prob[idx]));
+                    v += std::min(s,s_ref)*s_gain;
+                }
+                out[idx] = static_cast<unsigned char>(std::clamp(std::round(v),0.0,255.0));
+            });
+
+            I.clear();
+            I_int8 = std::move(out);
+            return;
+        }
+
 
         if(cmd == "brain_extraction" || cmd == "segmentation" || cmd == "deface")
         {
@@ -211,10 +342,15 @@ bool variant_image::command(std::string cmd,std::string param1)
         shape = I.shape();
     });
 
-    if(cmd == "segmentation")
+    if(cmd == "segmentation" && result)
     {
         pixel_type = variant_image::int8;
         is_label = true;
+    }
+    if(cmd == "brain_bias_correction" && result)
+    {
+        pixel_type = variant_image::int8;
+        is_label = false;
     }
     return result;
 }
@@ -551,9 +687,7 @@ int img(tipl::program_option<tipl::out>& po)
 {
     auto get_param = [](std::string& cmd,bool comma_first)
     {
-        auto pos = comma_first ? cmd.find(',') : std::string::npos;
-        if(pos == std::string::npos)
-            pos = cmd.find(':');
+        auto pos = comma_first ? cmd.find_first_of(",:") : cmd.find(':');
         auto param = pos == std::string::npos ?
                          std::string() : cmd.substr(pos+1);
         if(pos != std::string::npos)
@@ -623,9 +757,30 @@ int img(tipl::program_option<tipl::out>& po)
         {
             auto param = get_param(cmd,true);
             const std::string cmd_log = param.empty() ? cmd : cmd+","+param;
-            if(cmd == "brain_extraction" || cmd == "segmentation" || cmd == "deface" || cmd == "brain_reg")
+            if(cmd == "brain_extraction" || cmd == "segmentation" || cmd == "deface" || cmd == "brain_reg" || cmd == "brain_bias_correction")
             {
                 std::string model = po.has("model") ? po.get("model") : (cmd == "brain_reg" ? std::string() : param);
+                std::string extra;
+                if(cmd == "brain_bias_correction")
+                {
+                    if(po.has("model"))
+                        extra = param;
+                    else
+                    {
+                        auto sep = model.find(',');
+                        if(sep == std::string::npos)
+                        {
+                            sep = model.rfind(':');
+                            if(sep <= 1)
+                                sep = std::string::npos;
+                        }
+                        if(sep != std::string::npos)
+                        {
+                            extra = model.substr(sep+1);
+                            model.resize(sep);
+                        }
+                    }
+                }
                 if(model.empty())
                 {
                     tipl::out() << "please specify model name using --model=[model file path], available models:";
@@ -640,6 +795,8 @@ int img(tipl::program_option<tipl::out>& po)
                         return tipl::error() << "please specify target template for brain_reg",1;
                     param += "\n"+model+(po.has("output_seg") ? "\n"+po.get("output_seg") : std::string());
                 }
+                else if(cmd == "brain_bias_correction")
+                    param = extra.empty() ? std::move(model) : model+"\n"+extra;
                 else
                     param = std::move(model);
             }
