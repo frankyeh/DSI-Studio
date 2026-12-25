@@ -675,12 +675,15 @@ jobs:
         windeployqt --no-translations --no-system-d3d-compiler --compiler-runtime dsi_studio_win_cpu_debug\dsi_studio.exe
         git clone --depth 1 https://github.com/data-others/atlas.git
         git clone --depth 1 https://github.com/data-others/unet.git
+        git clone --depth 1 https://github.com/data-others/model.git
         git clone --depth 1 https://github.com/data-others/tract.git
         rd /s /q atlas\.git
         rd /s /q unet\.git
+        rd /s /q model\.git
         rd /s /q tract\.git
         move atlas dsi_studio_win_cpu_debug
         move unet dsi_studio_win_cpu_debug
+        move model dsi_studio_win_cpu_debug
         move tract dsi_studio_win_cpu_debug
         curl -sSLO "https://github.com/frankyeh/TinyFSL/releases/download/2022.08.03/tiny_fsl_win.zip"
         7z e tiny_fsl_win.zip -odsi_studio_win_cpu_debug\plugin
