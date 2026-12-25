@@ -463,6 +463,13 @@ public:
     std::string format_result(const image_info_result& r,bool json = false) const;
     static std::vector<char> octahedral_seq(int rot_idx);
     static std::string orientation_cmd(int rot_idx);
+    static const image_info* default_model(std::string& error_msg);
+    template<typename image_type>
+    static size_t detect_species(const image_type& I,const tipl::vector<3>& vs,image_info_result* out = nullptr,bool force_full_24 = false)
+    {
+        cube_features feat;
+        return prepare_cube_32(I,vs,feat) ? detect_species_cube(feat,out,force_full_24) : 0;
+    }
 
 private:
     bool is_loaded_ = false;
@@ -476,6 +483,7 @@ private:
     std::vector<std::string> modality_labels_ = {"T1w","T2w","FLAIR","DWI"};
 
     static bool prepare_cube_from_iso(const tipl::image<3,float>& iso,const tipl::shape<3>& orig_shape,const tipl::vector<3>& vs,float step,cube_features& feat);
+    static size_t detect_species_cube(const cube_features& feat,image_info_result* out,bool force_full_24);
     static void softmax_vec(const float* logits,float* probs,int n,float temp);
     static void rotate_cube_and_vs(const std::vector<float>& src,std::array<float,3>& rv,int rot_idx,std::vector<float>& dst);
     static void run_mlp(const std::vector<dense>& layers,std::vector<float>& cur,std::vector<float>& next);

@@ -39,50 +39,6 @@ QString ai_project_dir;
 class CustomSliceModel;
 std::vector<std::shared_ptr<CustomSliceModel> > other_slices;
 
-size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs)
-{
-    if(mask.empty())
-        return 0;
-
-    // quick check for human young adult scan
-    if(mask.depth() > 5 && vs[0] >= 1.0f &&
-       mask.width()*vs[0] > 100 && mask.height()*vs[1] > 130)
-        return 0;
-
-    auto get_max_axisl_count = [](const auto& mask)->size_t
-    {
-        size_t max_axial_volume = 0;
-        for(size_t z = 0;z < mask.depth();++z)
-        {
-            auto I = mask.slice_at(z);
-            size_t count = std::count_if(I.begin(),I.end(),[](unsigned char v){return v > 0;});
-            if(count > max_axial_volume)
-                max_axial_volume = count;
-        }
-        return max_axial_volume;
-    };
-    float cur_volume = get_max_axisl_count(mask)*vs[0]*vs[1];
-    std::vector<std::pair<std::string,float> > template_volume = {
-        {"human",22086.2f},{"human-neonate",8047.0f},{"rhesus",3556},{"marmoset",646.72},{"rat",367.44},{"mouse",111.75}};
-
-    std::string best_template_name = template_volume[0].first;
-    float best_dif = std::fabs(template_volume[0].second-cur_volume);
-    for(size_t i = 1;i < template_volume.size();++i)
-    {
-        float cur_dif = std::fabs(template_volume[i].second-cur_volume);
-        if(cur_dif < best_dif)
-        {
-            best_dif = cur_dif;
-            best_template_name = template_volume[i].first;
-        }
-    }
-    tipl::out() << "match slice volume: " << cur_volume << " → " << best_template_name;
-    for(size_t i = 0;i < template_name_list.size();++i)
-        if(template_name_list[i] == best_template_name)
-            return i;
-    return 0;
-}
-
 QImage read_qimage(QString filename,std::string& error)
 {
     QImageReader im(filename);

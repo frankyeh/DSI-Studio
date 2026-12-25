@@ -12,6 +12,7 @@
 #include "fib_data.hpp"
 #include "dwi_header.hpp"
 #include "tracking/region/Regions.h"
+#include "cmd/img.hpp"
 #include <filesystem>
 #include <functional>
 #include <charconv>
@@ -4369,7 +4370,6 @@ void save_idx(const std::filesystem::path& file_name,std::shared_ptr<tipl::io::g
         in->save_index(idx_name);
     }
 }
-size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs);
 bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_files,bool sort_btable)
 {
     if(dwi_files.empty())
@@ -4423,7 +4423,7 @@ bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_file
         voxel.mask = dwi_files.front()->mask;
         apply_mask = true;
     }
-    voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
+    voxel.template_id = image_info::detect_species(dwi,voxel.vs);
     is_human_data = (voxel.template_id == 0);
     dwi_files.clear();
     return true;
@@ -4590,8 +4590,24 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
     update_dwi_sum();
     if(voxel.mask.empty())
         update_mask();
-    voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
+    // .sz only: auto flip/swap animal scans unless steps already contain orientation ops
+    image_info_result info;
+    voxel.template_id = image_info::detect_species(dwi,voxel.vs,&info,true);
     is_human_data = (voxel.template_id == 0);
+    if(voxel.template_id < template_name_list.size() &&
+       !tipl::begins_with(template_name_list[voxel.template_id],"human") &&
+       info.auto_apply &&
+       !tipl::contains(voxel.steps,"flip_") && !tipl::contains(voxel.steps,"swap_"))
+    {
+        const auto ops = image_info::orientation_cmd(info.rot_idx);
+        if(!ops.empty())
+        {
+            tipl::out() << "auto reorient animal src (" << template_name_list[voxel.template_id] << "): " << ops;
+            for(const auto& op : tipl::split(ops,'+'))
+                command({op});
+            tipl::io::initial_nifti_srow(voxel.trans_to_mni,voxel.dim,voxel.vs);
+        }
+    }
     return true;
     }();
     if(result)

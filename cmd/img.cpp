@@ -3,9 +3,11 @@
 #include <QFile>
 #include <QTextStream>
 #include <numeric>
+#include <mutex>
 #include "img.hpp"
 std::map<std::string,std::string> dicom_dictionary;
 extern std::vector<std::vector<std::string> > unet_http;
+extern std::vector<std::string> template_name_list;
 std::filesystem::path download_model(const std::string& name,std::string& error_msg,const char* subdir = "model");
 bool download_unet_model(tipl::ml3d::tissue_seg& unet,const std::string& name);
 
@@ -638,6 +640,49 @@ std::string image_info::format_result(const image_info_result& r,bool json) cons
             << "info_fov_truncated=" << (r.fov_truncated ? 1 : 0) << '\n'
             << "info_thin_slab=" << (r.thin_slab ? 1 : 0);
     return out.str();
+}
+
+const image_info* image_info::default_model(std::string& error_msg)
+{
+    static std::mutex mtx;
+    static image_info engine;
+    static bool failed = false;
+    static std::string load_err;
+    std::lock_guard<std::mutex> lock(mtx);
+    if(engine.loaded())
+        return &engine;
+    if(failed)
+        return error_msg = load_err,nullptr;
+    auto path = download_model("image_info_v1",load_err);
+    if(path.empty() || !engine.load_model<tipl::io::gz_mat_read>(path))
+    {
+        if(!path.empty())
+            load_err = engine.error_msg;
+        failed = true;
+        return error_msg = load_err,nullptr;
+    }
+    return &engine;
+}
+
+size_t image_info::detect_species_cube(const cube_features& feat,image_info_result* out,bool force_full_24)
+{
+    std::string err;
+    const image_info* model = default_model(err);
+    image_info_result local;
+    image_info_result& res = out ? *out : local;
+    if(!model || !model->analyze_cube(feat,res,force_full_24))
+    {
+        tipl::warning() << "image_info species detection skipped: " << (model ? model->error_msg : err);
+        return 0;
+    }
+    const auto it = std::max_element(res.species_probs.begin(),res.species_probs.begin()+model->species_labels_.size());
+    const size_t idx = size_t(std::distance(res.species_probs.begin(),it));
+    const std::string& sp = model->species_labels_[idx];
+    tipl::out() << "detected species: " << sp << " (conf=" << *it << ")";
+    for(size_t i = 0;i < template_name_list.size();++i)
+        if(template_name_list[i] == sp)
+            return i;
+    return 0;
 }
 #endif // __CUDACC__
 bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
@@ -1413,14 +1458,26 @@ int img(tipl::program_option<tipl::out>& po)
             {
                 if(var_image.dim4 > 1)
                     return tipl::error() << cmd << " does not support 4D images",1;
-                image_info info_engine;
-                auto path = download_model(po.get("model","image_info_v1"),info_engine.error_msg);
-                if(path.empty() || !info_engine.load_model<tipl::io::gz_mat_read>(path))
-                    return tipl::error() << info_engine.error_msg,1;
+                const std::string model_name = po.get("model","image_info_v1");
+                image_info custom_engine;
+                const image_info* info_engine = nullptr;
+                if(model_name == "image_info_v1")
+                {
+                    std::string err;
+                    if(!(info_engine = image_info::default_model(err)))
+                        return tipl::error() << err,1;
+                }
+                else
+                {
+                    auto path = download_model(model_name,custom_engine.error_msg);
+                    if(path.empty() || !custom_engine.load_model<tipl::io::gz_mat_read>(path))
+                        return tipl::error() << custom_engine.error_msg,1;
+                    info_engine = &custom_engine;
+                }
                 image_info_result res;
-                if(!var_image.apply([&](auto& I){return info_engine.analyze(I,var_image.vs,res,cmd == "auto_reorient");}))
-                    return tipl::error() << info_engine.error_msg,1;
-                tipl::out() << info_engine.format_result(res,cmd == "image_info" && param == "json");
+                if(!var_image.apply([&](auto& I){return info_engine->analyze(I,var_image.vs,res,cmd == "auto_reorient");}))
+                    return tipl::error() << info_engine->error_msg,1;
+                tipl::out() << info_engine->format_result(res,cmd == "image_info" && param == "json");
                 if(cmd == "auto_reorient")
                 {
                     const auto ops = image_info::orientation_cmd(res.rot_idx);

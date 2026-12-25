@@ -1209,10 +1209,9 @@ void fib_data::remove_slice(size_t index)
     slices.erase(slices.begin()+index);
 }
 
-size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs);
 void fib_data::match_template(void)
 {
-    set_template_id(match_volume(handle_mask(mat_reader),vs));
+    set_template_id(slices.empty() ? 0 : image_info::detect_species(get_iso(),vs));
     is_human_data = (template_id == 0);
     tipl::out() << "matched template: " << template_name_list[template_id];
 }
