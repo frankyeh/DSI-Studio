@@ -294,6 +294,7 @@ std::shared_ptr<fib_data> cmd_load_fib(tipl::program_option<tipl::out>& po)
         return std::shared_ptr<fib_data>();
     if(!tipl::contains(handle->report,"bias field") && po.get("bias_field_correction",1))
         handle->correct_bias_field();
+    handle->apply_matched_template();
     return handle;
 }
 

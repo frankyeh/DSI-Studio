@@ -449,27 +449,24 @@ public:
         return prepare_cube_from_iso(iso,I.shape(),vs,step,feat);
     }
 
+    enum orient_mode {fast_8 = 0,full_24 = 1,animal_24 = 2};
+
     template<typename image_type>
-    bool analyze(const image_type& I,const tipl::vector<3>& vs,image_info_result& out,bool force_full_24 = false) const
+    bool analyze(const image_type& I,const tipl::vector<3>& vs,image_info_result& out,orient_mode mode = fast_8) const
     {
         cube_features feat;
         if(!prepare_cube_32(I,vs,feat))
             return error_msg = "failed to prepare 32^3 image_info cube",false;
-        return analyze_cube(feat,out,force_full_24);
+        return analyze_cube(feat,out,mode);
     }
 
-    bool analyze_cube(const cube_features& feat,image_info_result& out,bool force_full_24 = false) const;
+    bool analyze_cube(const cube_features& feat,image_info_result& out,orient_mode mode = fast_8) const;
     bool score_all_24(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,std::array<float,24>& scores) const;
     std::string format_result(const image_info_result& r,bool json = false) const;
     static std::vector<char> octahedral_seq(int rot_idx);
     static std::string orientation_cmd(int rot_idx);
     static const image_info* default_model(std::string& error_msg);
-    template<typename image_type>
-    static size_t detect_species(const image_type& I,const tipl::vector<3>& vs,image_info_result* out = nullptr,bool force_full_24 = false)
-    {
-        cube_features feat;
-        return prepare_cube_32(I,vs,feat) ? detect_species_cube(feat,out,force_full_24) : 0;
-    }
+    static size_t detect_species_cube(const cube_features& feat,image_info_result* out = nullptr,orient_mode mode = fast_8);
 
 private:
     bool is_loaded_ = false;
@@ -483,12 +480,10 @@ private:
     std::vector<std::string> modality_labels_ = {"T1w","T2w","FLAIR","DWI"};
 
     static bool prepare_cube_from_iso(const tipl::image<3,float>& iso,const tipl::shape<3>& orig_shape,const tipl::vector<3>& vs,float step,cube_features& feat);
-    static size_t detect_species_cube(const cube_features& feat,image_info_result* out,bool force_full_24);
     static void softmax_vec(const float* logits,float* probs,int n,float temp);
     static void rotate_cube_and_vs(const std::vector<float>& src,std::array<float,3>& rv,int rot_idx,std::vector<float>& dst);
     static void run_mlp(const std::vector<dense>& layers,std::vector<float>& cur,std::vector<float>& next);
     void score_views(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,const std::vector<int>& ids,std::array<float,24>& logits) const;
-    bool score_orientation(const cube_features& feat,image_info_result& out,bool force_full_24) const;
     bool run_aux_heads(const cube_features& feat,int rot_idx,image_info_result& out) const;
 
     template<typename image_type>

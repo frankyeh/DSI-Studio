@@ -428,6 +428,22 @@ tracking_window::tracking_window(QWidget *parent,std::shared_ptr<fib_data> new_h
         {
             //tipl::out() << "prepare template and atlases";
             populate_templates(ui->template_box,handle->template_id);
+            if(handle->template_future.valid())
+            {
+                auto* timer = new QTimer(this);
+                connect(timer,&QTimer::timeout,this,[this,timer]()
+                {
+                    if(!handle->template_future.valid() ||
+                       handle->template_future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                        return;
+                    timer->stop();
+                    timer->deleteLater();
+                    handle->apply_matched_template();
+                    if(ui->template_box->currentIndex() != int(handle->template_id))
+                        ui->template_box->setCurrentIndex(int(handle->template_id));
+                });
+                timer->start(50);
+            }
         }
 
         {

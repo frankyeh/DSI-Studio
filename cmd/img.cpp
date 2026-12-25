@@ -400,64 +400,6 @@ bool image_info::score_all_24(const std::vector<float>& ch3,const std::array<flo
     return true;
 }
 
-bool image_info::score_orientation(const cube_features& feat,image_info_result& out,bool force_full_24) const
-{
-    std::array<float,24> logits{};
-    std::array<bool,24> scored{};
-
-    auto finalize = [&](const std::vector<int>& ids)
-    {
-        std::vector<float> l(ids.size()),p(ids.size());
-        for(size_t k = 0;k < ids.size();++k)
-            l[k] = logits[size_t(ids[k])];
-        softmax_vec(l.data(),p.data(),int(l.size()),temp_ori_);
-        int b1 = 0,b2 = -1;
-        for(size_t k = 1;k < p.size();++k)
-        {
-            if(p[k] > p[size_t(b1)])
-            {
-                b2 = b1;
-                b1 = int(k);
-            }
-            else if(b2 < 0 || p[k] > p[size_t(b2)])
-                b2 = int(k);
-        }
-        out.rot_idx = ids[size_t(b1)];
-        out.orientation_conf = p[size_t(b1)];
-        out.orientation_margin = out.orientation_conf-(b2 >= 0 ? p[size_t(b2)] : 0.0f);
-    };
-
-    if(!force_full_24 && out.lr_axis >= 0 && out.lr_conf >= gate_thresholds_[2])
-    {
-        std::vector<int> ids8;
-        for(int r = 0;r < 24;++r)
-            if(r/8 == out.lr_axis)
-            {
-                ids8.push_back(r);
-                scored[size_t(r)] = true;
-            }
-        score_views(feat.ch3,feat.rel_vs,ids8,logits);
-        finalize(ids8);
-        if(out.orientation_margin >= gate_thresholds_[1])
-        {
-            out.auto_apply = false;
-            return true;
-        }
-    }
-
-    std::vector<int> rem,all(24);
-    std::iota(all.begin(),all.end(),0);
-    for(int r : all)
-        if(!scored[size_t(r)])
-            rem.push_back(r);
-    score_views(feat.ch3,feat.rel_vs,rem,logits);
-    finalize(all);
-    // gate auto_apply strictly on calibrated 24-way probabilities
-    out.auto_apply = (out.orientation_conf >= gate_thresholds_[0]) &&
-                     (out.orientation_margin >= gate_thresholds_[1]);
-    return true;
-}
-
 bool image_info::run_aux_heads(const cube_features& feat,int rot_idx,image_info_result& out) const
 {
     tipl::par_for_guard guard;
@@ -494,7 +436,7 @@ bool image_info::run_aux_heads(const cube_features& feat,int rot_idx,image_info_
     return true;
 }
 
-bool image_info::analyze_cube(const cube_features& feat,image_info_result& out,bool force_full_24) const
+bool image_info::analyze_cube(const cube_features& feat,image_info_result& out,orient_mode mode) const
 {
     if(!is_loaded_)
         return error_msg = "image_info model is not loaded",false;
@@ -570,8 +512,72 @@ bool image_info::analyze_cube(const cube_features& feat,image_info_result& out,b
         out.lr_conf = std::clamp((s[2]-s[1])/0.25f,0.0f,1.0f);
     }
 
-    if(!score_orientation(feat,out,force_full_24) || !run_aux_heads(feat,out.rot_idx,out))
+    std::array<float,24> logits;
+    logits.fill(std::numeric_limits<float>::quiet_NaN());
+    auto finalize = [&](const std::vector<int>& ids)
+    {
+        std::vector<float> l(ids.size()),p(ids.size());
+        for(size_t k = 0;k < ids.size();++k)
+            l[k] = logits[size_t(ids[k])];
+        softmax_vec(l.data(),p.data(),int(l.size()),temp_ori_);
+        int b1 = 0,b2 = -1;
+        for(size_t k = 1;k < p.size();++k)
+        {
+            if(p[k] > p[size_t(b1)])
+            {
+                b2 = b1;
+                b1 = int(k);
+            }
+            else if(b2 < 0 || p[k] > p[size_t(b2)])
+                b2 = int(k);
+        }
+        out.rot_idx = ids[size_t(b1)];
+        out.orientation_conf = p[size_t(b1)];
+        out.orientation_margin = out.orientation_conf-(b2 >= 0 ? p[size_t(b2)] : 0.0f);
+    };
+    auto complete_24 = [&](void)
+    {
+        std::vector<int> rem,all(24);
+        std::iota(all.begin(),all.end(),0);
+        for(int r : all)
+            if(std::isnan(logits[size_t(r)]))
+                rem.push_back(r);
+        score_views(feat.ch3,feat.rel_vs,rem,logits);
+        finalize(all);
+        // gate auto_apply strictly on calibrated 24-way probabilities
+        out.auto_apply = (out.orientation_conf >= gate_thresholds_[0]) &&
+                         (out.orientation_margin >= gate_thresholds_[1]);
+    };
+
+    if(mode != full_24 && out.lr_axis >= 0 && out.lr_conf >= gate_thresholds_[2])
+    {
+        std::vector<int> ids8;
+        for(int r = 0;r < 24;++r)
+            if(r/8 == out.lr_axis)
+                ids8.push_back(r);
+        score_views(feat.ch3,feat.rel_vs,ids8,logits);
+        finalize(ids8);
+        if(out.orientation_margin < gate_thresholds_[1])
+            complete_24();
+    }
+    else
+        complete_24();
+
+    if(!run_aux_heads(feat,out.rot_idx,out))
         return false;
+    // animal_24: keep 8-view for human scans; complete remaining 16 views only for animals
+    if(mode == animal_24 && std::any_of(logits.begin(),logits.end(),[](float v){return std::isnan(v);}))
+    {
+        const auto it = std::max_element(out.species_probs.begin(),out.species_probs.begin()+species_labels_.size());
+        const size_t sp_idx = size_t(std::distance(out.species_probs.begin(),it));
+        if(!tipl::begins_with(species_labels_[sp_idx],"human"))
+        {
+            const int prev_rot = out.rot_idx;
+            complete_24();
+            if(out.rot_idx != prev_rot && !run_aux_heads(feat,out.rot_idx,out))
+                return false;
+        }
+    }
     out.species_ood = *std::max_element(out.species_probs.begin(),out.species_probs.begin()+species_labels_.size()) < gate_thresholds_[3];
     return true;
 }
@@ -646,31 +652,29 @@ const image_info* image_info::default_model(std::string& error_msg)
 {
     static std::mutex mtx;
     static image_info engine;
-    static bool failed = false;
     static std::string load_err;
     std::lock_guard<std::mutex> lock(mtx);
     if(engine.loaded())
         return &engine;
-    if(failed)
+    if(!load_err.empty())
         return error_msg = load_err,nullptr;
     auto path = download_model("image_info_v1",load_err);
     if(path.empty() || !engine.load_model<tipl::io::gz_mat_read>(path))
     {
         if(!path.empty())
             load_err = engine.error_msg;
-        failed = true;
         return error_msg = load_err,nullptr;
     }
     return &engine;
 }
 
-size_t image_info::detect_species_cube(const cube_features& feat,image_info_result* out,bool force_full_24)
+size_t image_info::detect_species_cube(const cube_features& feat,image_info_result* out,orient_mode mode)
 {
     std::string err;
     const image_info* model = default_model(err);
     image_info_result local;
     image_info_result& res = out ? *out : local;
-    if(!model || !model->analyze_cube(feat,res,force_full_24))
+    if(!model || !model->analyze_cube(feat,res,mode))
     {
         tipl::warning() << "image_info species detection skipped: " << (model ? model->error_msg : err);
         return 0;
@@ -1475,7 +1479,7 @@ int img(tipl::program_option<tipl::out>& po)
                     info_engine = &custom_engine;
                 }
                 image_info_result res;
-                if(!var_image.apply([&](auto& I){return info_engine->analyze(I,var_image.vs,res,cmd == "auto_reorient");}))
+                if(!var_image.apply([&](auto& I){return info_engine->analyze(I,var_image.vs,res,cmd == "auto_reorient" ? image_info::full_24 : image_info::fast_8);}))
                     return tipl::error() << info_engine->error_msg,1;
                 tipl::out() << info_engine->format_result(res,cmd == "image_info" && param == "json");
                 if(cmd == "auto_reorient")
