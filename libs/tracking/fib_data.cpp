@@ -1215,13 +1215,14 @@ void fib_data::match_template(void)
     is_human_data = true;
     image_info::cube_features feat;
     if(!slices.empty() && image_info::prepare_cube_32(get_iso(),vs,feat))
-        template_future = std::async(std::launch::async,[feat = std::move(feat)]{return image_info::detect_species_cube(feat);});
+        template_future = std::async(std::launch::async,[feat = std::move(feat)]{return image_info::detect_species_cube(feat);}).share();
 }
 void fib_data::apply_matched_template(void)
 {
     if(!template_future.valid())
         return;
     size_t id = template_future.get();
+    template_future = {};
     is_human_data = (id == 0);
     if(id != 0 && template_id == 0 && !mapping_running && s2t.empty())
         set_template_id(id);
