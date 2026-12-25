@@ -2,10 +2,644 @@
 #include <QImageReader>
 #include <QFile>
 #include <QTextStream>
+#include <numeric>
 #include "img.hpp"
 std::map<std::string,std::string> dicom_dictionary;
 extern std::vector<std::vector<std::string> > unet_http;
+std::filesystem::path download_model(const std::string& name,std::string& error_msg,const char* subdir = "model");
 bool download_unet_model(tipl::ml3d::tissue_seg& unet,const std::string& name);
+
+#ifndef __CUDACC__
+void image_info::dense::forward(const float* x,float* y,bool leaky) const
+{
+    for(int o = 0;o < out;++o)
+    {
+        const float* wr = w.data()+size_t(o)*size_t(in);
+        float sum = b[size_t(o)];
+        for(int i = 0;i < in;++i)
+            sum += wr[i]*x[i];
+        y[o] = (leaky && sum < 0.0f) ? sum*0.01f : sum;
+    }
+}
+
+std::vector<char> image_info::octahedral_seq(int rot_idx)
+{
+    // matches SO(3)_oct enumeration order (det=+1, identity at rot_idx=3)
+    static const std::array<std::vector<char>,24> table = {{
+        {0,1},       {0,2},       {1,2},       {},
+        {0,1,2,4},   {0,4},       {2,4},       {1,4},
+        {0,1,2,3},   {1,3},       {0,3},       {2,3},
+        {1,2,3,4},   {0,1,3,4},   {0,2,3,4},   {3,4},
+        {0,2,3,5},   {1,2,3,5},   {0,1,3,5},   {3,5},
+        {0,1,2,5},   {2,5},       {1,5},       {0,5}
+    }};
+    return (rot_idx < 0 || rot_idx >= 24) ? std::vector<char>{} : table[size_t(rot_idx)];
+}
+
+std::string image_info::orientation_cmd(int rot_idx)
+{
+    static constexpr const char* names[6] = {"flip_x","flip_y","flip_z","swap_xy","swap_yz","swap_xz"};
+    std::string out;
+    for(char op : octahedral_seq(rot_idx))
+    {
+        if(op < 0 || op >= 6)
+            continue;
+        if(!out.empty())
+            out += '+';
+        out += names[size_t(op)];
+    }
+    return out;
+}
+
+void image_info::softmax_vec(const float* logits,float* probs,int n,float temp)
+{
+    const float inv_t = 1.0f/std::max(1e-3f,temp);
+    float mx = logits[0]*inv_t;
+    for(int i = 1;i < n;++i)
+        mx = std::max(mx,logits[i]*inv_t);
+    float sum = 0.0f;
+    for(int i = 0;i < n;++i)
+        sum += (probs[i] = std::exp(logits[i]*inv_t-mx));
+    const float inv_s = sum > 0.0f ? 1.0f/sum : 0.0f;
+    for(int i = 0;i < n;++i)
+        probs[i] *= inv_s;
+}
+
+void image_info::rotate_cube_and_vs(const std::vector<float>& src,std::array<float,3>& rv,int rot_idx,std::vector<float>& dst)
+{
+    dst = src;
+    const auto seq = octahedral_seq(rot_idx);
+    for(int c = 0;c < 3;++c)
+    {
+        auto view = tipl::make_image(dst.data()+size_t(c)*32768,tipl::shape<3>(32,32,32));
+        for(char op : seq)
+            tipl::flip(view,op);
+    }
+    for(char op : seq)
+        if(op >= 3)
+        {
+            const int a = op == 4 ? 1 : 0,b = op == 3 ? 1 : 2;
+            std::swap(rv[size_t(a)],rv[size_t(b)]);
+        }
+}
+
+void image_info::run_mlp(const std::vector<dense>& layers,std::vector<float>& cur,std::vector<float>& next)
+{
+    for(size_t i = 0;i < layers.size();++i)
+    {
+        next.resize(size_t(layers[i].out));
+        layers[i].forward(cur.data(),next.data(),i+1 < layers.size());
+        cur.swap(next);
+    }
+}
+
+bool image_info::prepare_cube_from_iso(const tipl::image<3,float>& iso,const tipl::shape<3>& orig_shape,const tipl::vector<3>& vs,float step,cube_features& feat)
+{
+    const int tx = int(iso.width()),ty = int(iso.height()),tz = int(iso.depth());
+    const float scale = 32.0f/float(std::max({tx,ty,tz}));
+    const int cz = std::clamp(int(std::lround(float(tz)*scale)),2,32);
+    const int cy = std::clamp(int(std::lround(float(ty)*scale)),2,32);
+    const int cx = std::clamp(int(std::lround(float(tx)*scale)),2,32);
+    tipl::image<3,float> sub(tipl::shape<3>(cx,cy,cz));
+    resample_trilinear(iso,sub,cx,cy,cz);
+
+    constexpr int N3 = 32*32*32;
+    feat.ch3.assign(size_t(3*N3),0.0f);
+    std::vector<float> I32(size_t(N3),0.0f),pos;
+    pos.reserve(N3/2);
+    const int z0 = (32-cz)/2,y0 = (32-cy)/2,x0 = (32-cx)/2;
+    for(int z = 0;z < cz;++z)
+        for(int y = 0;y < cy;++y)
+            for(int x = 0;x < cx;++x)
+            {
+                const float v = std::max(0.0f,sub.at(x,y,z));
+                I32[size_t((z0+z)*1024+(y0+y)*32+(x0+x))] = v;
+                if(v > 0.0f)
+                    pos.push_back(v);
+            }
+    if(pos.size() < 32)
+        return false;
+
+    auto pct = [](std::vector<float>& vals,double q) -> float
+    {
+        if(vals.empty())
+            return 0.0f;
+        const size_t idx = std::min(vals.size()-1,size_t(q*double(vals.size()-1)));
+        std::nth_element(vals.begin(),vals.begin()+idx,vals.end());
+        return vals[idx];
+    };
+    const float p20 = pct(pos,0.20),inv_p99 = 1.0f/std::max(1e-5f,pct(pos,0.99));
+
+    // separable 3D isotropic Gaussian (sigma=5.3) with reflect boundary matching scipy gaussian_filter
+    std::vector<float> sm(size_t(N3),0.0f);
+    {
+        const float sigma = 5.3f;
+        const int rad = std::min(15,int(std::ceil(4.0f*sigma)));
+        std::vector<float> k(size_t(2*rad+1)),tmp(size_t(N3),0.0f);
+        float sum = 0.0f;
+        for(int i = -rad;i <= rad;++i)
+            sum += (k[size_t(i+rad)] = std::exp(-0.5f*float(i*i)/(sigma*sigma)));
+        for(float& v : k)
+            v /= sum;
+        auto reflect = [](int i)
+        {
+            while(i < 0 || i >= 32)
+                i = i < 0 ? -i-1 : 63-i;
+            return i;
+        };
+        auto pass = [&](const std::vector<float>& in,std::vector<float>& out,int ax)
+        {
+            for(int z = 0;z < 32;++z)
+                for(int y = 0;y < 32;++y)
+                    for(int x = 0;x < 32;++x)
+                    {
+                        float acc = 0.0f;
+                        for(int d = -rad;d <= rad;++d)
+                        {
+                            const int ix = ax == 0 ? reflect(x+d) : x;
+                            const int iy = ax == 1 ? reflect(y+d) : y;
+                            const int iz = ax == 2 ? reflect(z+d) : z;
+                            acc += k[size_t(d+rad)]*in[size_t(iz*1024+iy*32+ix)];
+                        }
+                        out[size_t(z*1024+y*32+x)] = acc;
+                    }
+        };
+        pass(I32,tmp,0);
+        pass(tmp,sm,1);
+        pass(sm,tmp,2);
+        sm.swap(tmp);
+    }
+
+    // 6-connected border flood-fill matching scipy binary_fill_holes
+    auto fill_holes = [](tipl::image<3,unsigned char>& mask)
+    {
+        const int w = int(mask.width()),h = int(mask.height()),d = int(mask.depth());
+        std::vector<unsigned char> vis(mask.size(),0);
+        std::vector<int> q;
+        q.reserve(mask.size()/4);
+        auto push = [&](int x,int y,int z)
+        {
+            if(x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d)
+                return;
+            const size_t idx = size_t((z*h+y)*w+x);
+            if(mask[idx] || vis[idx])
+                return;
+            vis[idx] = 1;
+            q.push_back(int(idx));
+        };
+        for(int y = 0;y < h;++y)
+            for(int x = 0;x < w;++x)
+                push(x,y,0),push(x,y,d-1);
+        for(int z = 0;z < d;++z)
+            for(int x = 0;x < w;++x)
+                push(x,0,z),push(x,h-1,z);
+        for(int z = 0;z < d;++z)
+            for(int y = 0;y < h;++y)
+                push(0,y,z),push(w-1,y,z);
+        for(size_t head = 0;head < q.size();++head)
+        {
+            const int idx = q[head],x = idx%w,y = (idx/w)%h,z = idx/(w*h);
+            push(x-1,y,z); push(x+1,y,z);
+            push(x,y-1,z); push(x,y+1,z);
+            push(x,y,z-1); push(x,y,z+1);
+        }
+        for(size_t i = 0;i < mask.size();++i)
+            if(!mask[i] && !vis[i])
+                mask[i] = 1;
+    };
+
+    std::vector<float> I_bc(size_t(N3),0.0f),bc_pos;
+    bc_pos.reserve(pos.size());
+    tipl::image<3,unsigned char> H_img(tipl::shape<3>(32,32,32));
+    const float h_th0 = std::max(1e-6f,p20*0.15f),sm_floor = std::max(1e-5f,p20*0.5f);
+    for(int i = 0;i < N3;++i)
+    {
+        I_bc[size_t(i)] = I32[size_t(i)]/std::max(sm[size_t(i)],sm_floor);
+        if(I_bc[size_t(i)] > 0.0f)
+            bc_pos.push_back(I_bc[size_t(i)]);
+        H_img[size_t(i)] = I32[size_t(i)] > h_th0 ? 1 : 0;
+    }
+    tipl::morphology::defragment(H_img);
+    fill_holes(H_img);
+    const size_t h_cnt1 = size_t(std::count(H_img.begin(),H_img.end(),1));
+    if(h_cnt1 > 100 && bc_pos.size() > 100)
+    {
+        const float bc_p99 = pct(bc_pos,0.99);
+        float mn = bc_p99,mx = 0.0f;
+        for(float& v : bc_pos)
+        {
+            v = std::min(v,bc_p99);
+            mn = std::min(mn,v);
+            mx = std::max(mx,v);
+        }
+        float th = mn;
+        if(mx > mn)
+        {
+            std::array<double,64> hist{};
+            const double inv = 64.0/double(mx-mn);
+            for(float v : bc_pos)
+                hist[size_t(std::clamp(int((double(v)-double(mn))*inv),0,63))] += 1.0;
+            double total_w = 0.0,total_m = 0.0,w0 = 0.0,m0 = 0.0,best = -1.0;
+            for(int i = 0;i < 64;++i)
+            {
+                total_w += hist[size_t(i)];
+                total_m += hist[size_t(i)]*(double(mn)+(double(i)+0.5)/inv);
+            }
+            int best_i = 0;
+            for(int i = 0;i < 64;++i)
+            {
+                w0 += hist[size_t(i)];
+                m0 += hist[size_t(i)]*(double(mn)+(double(i)+0.5)/inv);
+                const double w1 = total_w-w0;
+                if(w0 <= 0.0 || w1 <= 0.0)
+                    continue;
+                const double diff = total_m*(w0/total_w)-m0,var = (diff*diff)/(w0*w1);
+                if(var > best)
+                    best = var,best_i = i;
+            }
+            th = float(double(mn)+(double(best_i)+0.5)/inv);
+        }
+        tipl::image<3,unsigned char> H2(tipl::shape<3>(32,32,32));
+        for(int i = 0;i < N3;++i)
+            H2[size_t(i)] = I_bc[size_t(i)] > th*0.55f ? 1 : 0;
+        tipl::morphology::defragment(H2);
+        fill_holes(H2);
+        if(float(std::count(H2.begin(),H2.end(),1)) >= 0.25f*float(h_cnt1))
+            H_img.swap(H2);
+    }
+
+    // contrast-invariant rank map J inside H (average ties)
+    std::vector<float> J(size_t(N3),0.0f);
+    std::vector<int> h_idx;
+    h_idx.reserve(N3/2);
+    for(int i = 0;i < N3;++i)
+        if(H_img[size_t(i)])
+            h_idx.push_back(i);
+    if(h_idx.size() > 16)
+    {
+        std::sort(h_idx.begin(),h_idx.end(),[&](int a,int b){return I_bc[size_t(a)] < I_bc[size_t(b)];});
+        const float denom = std::max(1.0f,float(h_idx.size()-1));
+        for(size_t i = 0;i < h_idx.size();)
+        {
+            size_t j = i+1;
+            while(j < h_idx.size() && I_bc[size_t(h_idx[j])] == I_bc[size_t(h_idx[i])])
+                ++j;
+            const float avg_rank = 0.5f*float(i+j-1)/denom;
+            for(size_t k = i;k < j;++k)
+                J[size_t(h_idx[k])] = avg_rank;
+            i = j;
+        }
+    }
+
+    // isotropic 3D Sobel magnitude on J
+    std::vector<float> E(size_t(N3),0.0f),e_pos,ls_h;
+    e_pos.reserve(N3/2);
+    {
+        static constexpr float sm3[3] = {1.0f,2.0f,1.0f},df3[3] = {-1.0f,0.0f,1.0f};
+        for(int z = 0;z < 32;++z)
+            for(int y = 0;y < 32;++y)
+                for(int x = 0;x < 32;++x)
+                {
+                    float sx = 0.0f,sy = 0.0f,sz = 0.0f;
+                    for(int dz = -1;dz <= 1;++dz)
+                        for(int dy = -1;dy <= 1;++dy)
+                            for(int dx = -1;dx <= 1;++dx)
+                            {
+                                const float v = J[size_t(std::clamp(z+dz,0,31)*1024+std::clamp(y+dy,0,31)*32+std::clamp(x+dx,0,31))];
+                                sx += df3[dx+1]*sm3[dy+1]*sm3[dz+1]*v;
+                                sy += sm3[dx+1]*df3[dy+1]*sm3[dz+1]*v;
+                                sz += sm3[dx+1]*sm3[dy+1]*df3[dz+1]*v;
+                            }
+                    const float mag = std::sqrt(sx*sx+sy*sy+sz*sz);
+                    E[size_t(z*1024+y*32+x)] = mag;
+                    if(mag > 0.0f)
+                        e_pos.push_back(mag);
+                }
+    }
+    const float inv_ep99 = 1.0f/std::max(1e-5f,e_pos.empty() ? 1.0f : pct(e_pos,0.99));
+
+    ls_h.reserve(h_idx.size());
+    size_t bg_tot = 0,bg_zero = 0;
+    const float ls_floor = std::max(1e-5f,p20*0.1f);
+    for(int i = 0;i < N3;++i)
+    {
+        feat.ch3[size_t(i)] = std::clamp(I32[size_t(i)]*inv_p99,0.0f,1.5f);
+        feat.ch3[size_t(N3+i)] = std::clamp(E[size_t(i)]*inv_ep99,0.0f,1.5f);
+        feat.ch3[size_t(2*N3+i)] = H_img[size_t(i)] ? 1.0f : 0.0f;
+        if(H_img[size_t(i)])
+            ls_h.push_back(std::log(std::max(sm[size_t(i)],ls_floor)));
+        else
+        {
+            ++bg_tot;
+            if(I32[size_t(i)] == 0.0f)
+                ++bg_zero;
+        }
+    }
+    const float vx = std::fabs(vs[0]),vy = std::fabs(vs[1]),vz = std::fabs(vs[2]);
+    const float vmin = std::max(1e-5f,std::min({vx,vy,vz}));
+    const float aniso = std::max({vx,vy,vz})/vmin;
+    const int min_dim = int(std::min({orig_shape[0],orig_shape[1],orig_shape[2]}));
+    feat.rel_vs = {vx/vmin,vy/vmin,vz/vmin};
+    feat.scalars = {
+        std::log10(std::max(1e-4f,step)),
+        std::log10(std::max(1e-5f,std::cbrt(vx*vy*vz))),
+        std::log10(std::max(1.0f,float(min_dim))),
+        std::log10(std::max(1.0f,aniso)),
+        ls_h.size() > 16 ? pct(ls_h,0.95)-pct(ls_h,0.05) : 0.0f,
+        bg_tot ? float(bg_zero)/float(bg_tot) : 1.0f
+    };
+    feat.thin_slab = (min_dim <= 24 || aniso >= 4.0f);
+
+    auto face_frac = [&](int axis,int coord) -> float
+    {
+        int hit = 0;
+        for(int a = 0;a < 32;++a)
+            for(int b = 0;b < 32;++b)
+                hit += H_img.at(axis == 0 ? coord : a,axis == 1 ? coord : (axis == 0 ? a : b),axis == 2 ? coord : b) ? 1 : 0;
+        return float(hit)/1024.0f;
+    };
+    feat.fov_truncated =
+        face_frac(0,x0) > 0.05f || face_frac(0,x0+cx-1) > 0.05f ||
+        face_frac(1,y0) > 0.05f || face_frac(1,y0+cy-1) > 0.05f ||
+        face_frac(2,z0) > 0.05f || face_frac(2,z0+cz-1) > 0.05f;
+    return true;
+}
+
+void image_info::score_views(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,const std::vector<int>& ids,std::array<float,24>& logits) const
+{
+    if(ids.empty())
+        return;
+    // one outer par_for activates tipl::par_for_guard so inner convs run serially with zero spawn overhead
+    tipl::par_for(ids.size(),[&](size_t k)
+    {
+        const int r = ids[k];
+        tipl::ml3d::network net(scorer_arch_,3);
+        net.init_image({32,32,32});
+        net.allocate_param(const_cast<float*>(scorer_weights_.data()),false);
+        std::vector<float> rot_buf(3*32768,0.0f),cur(387),next;
+        std::array<float,3> rv = rel_vs;
+        rotate_cube_and_vs(ch3,rv,r,rot_buf);
+        net.forward(rot_buf.data(),nullptr);
+        std::copy_n(net.out,384,cur.begin());
+        for(int i = 0;i < 3;++i)
+            cur[size_t(384+i)] = std::log2(std::clamp(rv[size_t(i)],1.0f,32.0f));
+        run_mlp(scorer_mlp_,cur,next);
+        logits[size_t(r)] = cur[0];
+    },int(std::min<size_t>(ids.size(),size_t(std::min<int>(8,tipl::max_thread_count)))));
+}
+
+bool image_info::score_all_24(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,std::array<float,24>& scores) const
+{
+    if(!is_loaded_ || ch3.size() != 3*32*32*32)
+        return false;
+    std::vector<int> ids(24);
+    std::iota(ids.begin(),ids.end(),0);
+    score_views(ch3,rel_vs,ids,scores);
+    return true;
+}
+
+bool image_info::score_orientation(const cube_features& feat,image_info_result& out,bool force_full_24) const
+{
+    std::array<float,24> logits{};
+    std::array<bool,24> scored{};
+
+    auto finalize = [&](const std::vector<int>& ids)
+    {
+        std::vector<float> l(ids.size()),p(ids.size());
+        for(size_t k = 0;k < ids.size();++k)
+            l[k] = logits[size_t(ids[k])];
+        softmax_vec(l.data(),p.data(),int(l.size()),temp_ori_);
+        int b1 = 0,b2 = -1;
+        for(size_t k = 1;k < p.size();++k)
+        {
+            if(p[k] > p[size_t(b1)])
+            {
+                b2 = b1;
+                b1 = int(k);
+            }
+            else if(b2 < 0 || p[k] > p[size_t(b2)])
+                b2 = int(k);
+        }
+        out.rot_idx = ids[size_t(b1)];
+        out.orientation_conf = p[size_t(b1)];
+        out.orientation_margin = out.orientation_conf-(b2 >= 0 ? p[size_t(b2)] : 0.0f);
+    };
+
+    if(!force_full_24 && out.lr_axis >= 0 && out.lr_conf >= gate_thresholds_[2])
+    {
+        std::vector<int> ids8;
+        for(int r = 0;r < 24;++r)
+            if(r/8 == out.lr_axis)
+            {
+                ids8.push_back(r);
+                scored[size_t(r)] = true;
+            }
+        score_views(feat.ch3,feat.rel_vs,ids8,logits);
+        finalize(ids8);
+        if(out.orientation_margin >= gate_thresholds_[1])
+        {
+            out.auto_apply = false;
+            return true;
+        }
+    }
+
+    std::vector<int> rem,all(24);
+    std::iota(all.begin(),all.end(),0);
+    for(int r : all)
+        if(!scored[size_t(r)])
+            rem.push_back(r);
+    score_views(feat.ch3,feat.rel_vs,rem,logits);
+    finalize(all);
+    // gate auto_apply strictly on calibrated 24-way probabilities
+    out.auto_apply = (out.orientation_conf >= gate_thresholds_[0]) &&
+                     (out.orientation_margin >= gate_thresholds_[1]);
+    return true;
+}
+
+bool image_info::run_aux_heads(const cube_features& feat,int rot_idx,image_info_result& out) const
+{
+    tipl::par_for_guard guard;
+    tipl::ml3d::network net(aux_arch_,3);
+    net.init_image({32,32,32});
+    net.allocate_param(const_cast<float*>(aux_weights_.data()),false);
+
+    std::vector<float> rot_buf(3*32768,0.0f),cur(102),next;
+    std::array<float,3> rv = feat.rel_vs;
+    rotate_cube_and_vs(feat.ch3,rv,rot_idx,rot_buf);
+    net.forward(rot_buf.data(),nullptr);
+
+    for(int c = 0;c < 48;++c)
+    {
+        const float* src = net.out+size_t(c)*64;
+        float sum = 0.0f,mx = src[0];
+        for(int i = 0;i < 64;++i)
+        {
+            sum += src[i];
+            mx = std::max(mx,src[i]);
+        }
+        cur[size_t(c)] = sum/64.0f;
+        cur[size_t(48+c)] = mx;
+    }
+    for(int i = 0;i < 6;++i)
+        cur[size_t(96+i)] = (feat.scalars[size_t(i)]-sc_mu_[size_t(i)])/std::max(1e-5f,sc_sd_[size_t(i)]);
+
+    run_mlp(aux_mlp_,cur,next);
+    const size_t n_sp = species_labels_.size(),n_mod = modality_labels_.size();
+    softmax_vec(cur.data(),out.species_probs.data(),int(n_sp),temp_sp_);
+    out.scale_10x_prob = 1.0f/(1.0f+std::exp(-cur[n_sp]));
+    softmax_vec(cur.data()+n_sp+1,out.modality_probs.data(),int(n_mod),temp_mod_);
+    out.brain_only_prob = 1.0f/(1.0f+std::exp(-cur[n_sp+1+n_mod]));
+    return true;
+}
+
+bool image_info::analyze_cube(const cube_features& feat,image_info_result& out,bool force_full_24) const
+{
+    if(!is_loaded_)
+        return error_msg = "image_info model is not loaded",false;
+    out = image_info_result();
+    out.thin_slab = feat.thin_slab;
+    out.fov_truncated = feat.fov_truncated;
+
+    // detect LR bilateral symmetry axis (single centroid sweep + single-pass double NCC/Dice)
+    {
+        const float* E = feat.ch3.data()+32768;
+        const float* M = feat.ch3.data()+2*32768;
+        double csum[3] = {0.0,0.0,0.0},ccnt = 0.0;
+        for(int z = 0;z < 32;++z)
+            for(int y = 0;y < 32;++y)
+                for(int x = 0;x < 32;++x)
+                    if(M[size_t(z*1024+y*32+x)] > 0.5f)
+                        csum[0] += x,csum[1] += y,csum[2] += z,ccnt += 1.0;
+
+        std::array<float,3> sym{};
+        for(int ax = 0;ax < 3;++ax)
+        {
+            const float c0 = ccnt > 0.0 ? float(csum[ax]/ccnt) : 15.5f;
+            const int f0 = int(std::floor(c0)),c1 = int(std::ceil(c0));
+            std::vector<int> mids;
+            for(int m : {f0-2,f0-1,f0,c1,c1+1,c1+2})
+            {
+                m = std::clamp(m,2,29);
+                if(std::find(mids.begin(),mids.end(),m) == mids.end())
+                    mids.push_back(m);
+            }
+            float best = -1.0f;
+            for(int mid : mids)
+            {
+                const int w = std::min(mid,31-mid);
+                if(w < 3)
+                    continue;
+                double sum_a = 0.0,sum_b = 0.0,sum_aa = 0.0,sum_bb = 0.0,sum_ab = 0.0,inter = 0.0,sum_m = 0.0;
+                int ov = 0;
+                for(int z = 0;z < 32;++z)
+                    for(int y = 0;y < 32;++y)
+                        for(int x = 0;x < 32;++x)
+                        {
+                            const int c = ax == 0 ? x : (ax == 1 ? y : z);
+                            if(c < mid-w || c >= mid)
+                                continue;
+                            const int mc = 2*mid-c;
+                            const size_t i1 = size_t(z*1024+y*32+x);
+                            const size_t i2 = size_t((ax == 2 ? mc : z)*1024+(ax == 1 ? mc : y)*32+(ax == 0 ? mc : x));
+                            const bool ma = M[i1] > 0.5f,mb = M[i2] > 0.5f;
+                            sum_m += double(ma ? 1 : 0)+double(mb ? 1 : 0);
+                            if(ma && mb)
+                                inter += 1.0;
+                            if(ma || mb)
+                            {
+                                const double a = E[i1],b = E[i2];
+                                sum_a += a; sum_b += b;
+                                sum_aa += a*a; sum_bb += b*b; sum_ab += a*b;
+                                ++ov;
+                            }
+                        }
+                if(ov < 20)
+                    continue;
+                const double inv_ov = 1.0/double(ov);
+                const double num = sum_ab-sum_a*sum_b*inv_ov;
+                const double den = std::sqrt(std::max(0.0,sum_aa-sum_a*sum_a*inv_ov)*std::max(0.0,sum_bb-sum_b*sum_b*inv_ov));
+                best = std::max(best,0.60f*(den > 1e-6 ? float(num/den) : 0.0f)+0.40f*float(2.0*inter/std::max(1.0,sum_m)));
+            }
+            sym[size_t(ax)] = std::max(0.0f,best);
+        }
+        out.lr_axis = int(std::distance(sym.begin(),std::max_element(sym.begin(),sym.end())));
+        auto s = sym;
+        std::sort(s.begin(),s.end());
+        out.lr_conf = std::clamp((s[2]-s[1])/0.25f,0.0f,1.0f);
+    }
+
+    if(!score_orientation(feat,out,force_full_24) || !run_aux_heads(feat,out.rot_idx,out))
+        return false;
+    out.species_ood = *std::max_element(out.species_probs.begin(),out.species_probs.begin()+species_labels_.size()) < gate_thresholds_[3];
+    return true;
+}
+
+std::string image_info::format_result(const image_info_result& r,bool json) const
+{
+    auto fmt_probs = [&](const std::vector<std::string>& labels,const float* p,size_t n)
+    {
+        std::ostringstream os;
+        os << std::fixed << std::setprecision(json ? 4 : 3);
+        if(json) os << '{';
+        for(size_t i = 0;i < n;++i)
+        {
+            if(i) os << ',';
+            const std::string lbl = i < labels.size() ? labels[i] : std::to_string(i);
+            if(json) os << '"' << lbl << "\":" << p[i];
+            else os << lbl << ':' << p[i];
+        }
+        if(json) os << '}';
+        return os.str();
+    };
+    auto argmax_lbl = [](const float* p,size_t n,const std::vector<std::string>& labels)
+    {
+        const size_t id = size_t(std::distance(p,std::max_element(p,p+n)));
+        return id < labels.size() ? labels[id] : std::to_string(id);
+    };
+    const std::string cmd_s = orientation_cmd(r.rot_idx);
+    const std::string sp = argmax_lbl(r.species_probs.data(),species_labels_.size(),species_labels_);
+    const std::string mod = argmax_lbl(r.modality_probs.data(),modality_labels_.size(),modality_labels_);
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(json ? 4 : 3);
+    if(json)
+        out << "{\"rot_idx\":" << r.rot_idx
+            << ",\"orientation_cmd\":\"" << cmd_s << '"'
+            << ",\"orientation_conf\":" << r.orientation_conf
+            << ",\"orientation_margin\":" << r.orientation_margin
+            << ",\"auto_apply\":" << (r.auto_apply ? "true" : "false")
+            << ",\"needs_visual_qc\":" << (r.needs_visual_qc() ? "true" : "false")
+            << ",\"lr_axis\":" << r.lr_axis
+            << ",\"lr_conf\":" << r.lr_conf
+            << ",\"species\":\"" << sp << '"'
+            << ",\"species_probs\":" << fmt_probs(species_labels_,r.species_probs.data(),species_labels_.size())
+            << ",\"scale_10x_prob\":" << r.scale_10x_prob
+            << ",\"species_ood\":" << (r.species_ood ? "true" : "false")
+            << ",\"modality\":\"" << mod << '"'
+            << ",\"modality_probs\":" << fmt_probs(modality_labels_,r.modality_probs.data(),modality_labels_.size())
+            << ",\"brain_only_prob\":" << r.brain_only_prob
+            << ",\"fov_truncated\":" << (r.fov_truncated ? "true" : "false")
+            << ",\"thin_slab\":" << (r.thin_slab ? "true" : "false")
+            << '}';
+    else
+        out << "info_orientation=LPS_rot_idx:" << r.rot_idx << (r.rot_idx == 3 ? "(I)" : "") << '\n'
+            << "info_orientation_cmd=" << cmd_s << '\n'
+            << "info_orientation_conf=" << r.orientation_conf << '\n'
+            << "info_orientation_margin=" << r.orientation_margin << '\n'
+            << "info_orientation_auto_apply=" << (r.auto_apply ? 1 : 0) << '\n'
+            << "info_needs_visual_qc=" << (r.needs_visual_qc() ? 1 : 0) << '\n'
+            << "info_lr_axis=" << r.lr_axis << "(conf=" << r.lr_conf << ")\n"
+            << "info_species=" << sp << '\n'
+            << "info_species_probs=" << fmt_probs(species_labels_,r.species_probs.data(),species_labels_.size()) << '\n'
+            << "info_scale_10x_prob=" << r.scale_10x_prob << '\n'
+            << "info_species_ood=" << (r.species_ood ? 1 : 0) << '\n'
+            << "info_modality=" << mod << '\n'
+            << "info_modality_probs=" << fmt_probs(modality_labels_,r.modality_probs.data(),modality_labels_.size()) << '\n'
+            << "info_brain_only_prob=" << r.brain_only_prob << '\n'
+            << "info_fov_truncated=" << (r.fov_truncated ? 1 : 0) << '\n'
+            << "info_thin_slab=" << (r.thin_slab ? 1 : 0);
+    return out.str();
+}
+#endif // __CUDACC__
 bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
 bool variant_image::command(std::string cmd,std::string param1)
 {
@@ -774,6 +1408,34 @@ int img(tipl::program_option<tipl::out>& po)
                     param = extra.empty() ? std::move(model) : model+"\n"+extra;
                 else
                     param = std::move(model);
+            }
+            if(cmd == "image_info" || cmd == "auto_reorient")
+            {
+                if(var_image.dim4 > 1)
+                    return tipl::error() << cmd << " does not support 4D images",1;
+                image_info info_engine;
+                auto path = download_model(po.get("model","image_info_v1"),info_engine.error_msg);
+                if(path.empty() || !info_engine.load_model<tipl::io::gz_mat_read>(path))
+                    return tipl::error() << info_engine.error_msg,1;
+                image_info_result res;
+                if(!var_image.apply([&](auto& I){return info_engine.analyze(I,var_image.vs,res,cmd == "auto_reorient");}))
+                    return tipl::error() << info_engine.error_msg,1;
+                tipl::out() << info_engine.format_result(res,cmd == "image_info" && param == "json");
+                if(cmd == "auto_reorient")
+                {
+                    const auto ops = image_info::orientation_cmd(res.rot_idx);
+                    const bool do_apply = res.auto_apply || param == "force";
+                    if(do_apply && !ops.empty())
+                    {
+                        for(const auto& op : tipl::split(ops,'+'))
+                            if(!var_image.command(op,""))
+                                return tipl::error() << var_image.error_msg,1;
+                        if(!var_image.command("reset_srow",""))
+                            return tipl::error() << var_image.error_msg,1;
+                    }
+                    tipl::out() << "auto_reorient=" << (do_apply ? "applied(" : "flagged(") << (ops.empty() ? "identity" : ops) << ")";
+                }
+                continue;
             }
             if(cmd == "info")
             {
