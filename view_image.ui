@@ -877,7 +877,7 @@
     <string>Flip X</string>
    </property>
    <property name="toolTip">
-    <string>Flip image in the X direction</string>
+    <string>Flip voxel data in the X direction (does not modify srow)</string>
    </property>
   </action>
   <action name="actionFlip_Y">
@@ -889,7 +889,7 @@
     <string>Flip Y</string>
    </property>
    <property name="toolTip">
-    <string>Flip image in the Y direction</string>
+    <string>Flip voxel data in the Y direction (does not modify srow)</string>
    </property>
   </action>
   <action name="actionFlip_Z">
@@ -901,7 +901,7 @@
     <string>Flip Z</string>
    </property>
    <property name="toolTip">
-    <string>Flip image in the Z direction</string>
+    <string>Flip voxel data in the Z direction (does not modify srow)</string>
    </property>
   </action>
   <action name="actionSwap_XY">
@@ -913,7 +913,7 @@
     <string>Swap XY</string>
    </property>
    <property name="toolTip">
-    <string>Swap the X and Y axis</string>
+    <string>Swap X/Y axes and voxel sizes, rescaling srow column lengths to match</string>
    </property>
   </action>
   <action name="actionSwap_XZ">
@@ -925,7 +925,7 @@
     <string>Swap XZ</string>
    </property>
    <property name="toolTip">
-    <string>Swap the X and Z axis</string>
+    <string>Swap X/Z axes and voxel sizes, rescaling srow column lengths to match</string>
    </property>
   </action>
   <action name="actionSwap_YZ">
@@ -937,7 +937,7 @@
     <string>Swap YZ</string>
    </property>
    <property name="toolTip">
-    <string>Swap the Y and Z axis</string>
+    <string>Swap Y/Z axes and voxel sizes, rescaling srow column lengths to match</string>
    </property>
   </action>
   <action name="actionMinusImage">
@@ -1086,6 +1086,9 @@
    <property name="text">
     <string>Header Flip X</string>
    </property>
+   <property name="toolTip">
+    <string>Flip voxels and update srow so physical world coordinates stay unchanged</string>
+   </property>
   </action>
   <action name="actionHeader_Flip_Y">
    <property name="icon">
@@ -1094,6 +1097,9 @@
    </property>
    <property name="text">
     <string>Header Flip Y</string>
+   </property>
+   <property name="toolTip">
+    <string>Flip voxels and update srow so physical world coordinates stay unchanged</string>
    </property>
   </action>
   <action name="actionHeader_Flip_Z">
@@ -1104,6 +1110,9 @@
    <property name="text">
     <string>Header Flip Z</string>
    </property>
+   <property name="toolTip">
+    <string>Flip voxels and update srow so physical world coordinates stay unchanged</string>
+   </property>
   </action>
   <action name="actionHeader_Swap_XY">
    <property name="icon">
@@ -1112,6 +1121,9 @@
    </property>
    <property name="text">
     <string>Header Swap XY</string>
+   </property>
+   <property name="toolTip">
+    <string>Swap voxels, voxel sizes, and srow so physical world coordinates stay unchanged</string>
    </property>
   </action>
   <action name="actionHeader_Swap_XZ">
@@ -1122,6 +1134,9 @@
    <property name="text">
     <string>Header Swap XZ</string>
    </property>
+   <property name="toolTip">
+    <string>Swap voxels, voxel sizes, and srow so physical world coordinates stay unchanged</string>
+   </property>
   </action>
   <action name="actionHeader_Swap_YZ">
    <property name="icon">
@@ -1130,6 +1145,9 @@
    </property>
    <property name="text">
     <string>Header Swap YZ</string>
+   </property>
+   <property name="toolTip">
+    <string>Swap voxels, voxel sizes, and srow so physical world coordinates stay unchanged</string>
    </property>
   </action>
   <action name="actionUndo">
