@@ -167,24 +167,41 @@ bool download_file(const std::string& url,
 }
 
 extern std::vector<std::vector<std::string> > unet_http;
+extern std::vector<std::string> model_http;
+std::filesystem::path download_model(const std::string& name,std::string& error_msg,const char* subdir = "model")
+{
+    if(std::filesystem::is_regular_file(name))
+        return name;
+    static std::unordered_set<std::string> checked;
+    std::vector<std::string> urls;
+    if(std::string(subdir) == "unet")
+        for(const auto& list : unet_http)
+            urls.insert(urls.end(),list.begin(),list.end());
+    else
+        urls = model_http;
+    const std::string stem = std::filesystem::path(name).stem().u8string();
+    for(const auto& url : urls)
+    {
+        tipl::progress p(std::string("loading model ")+stem,true);
+        auto file = std::filesystem::path(url).filename().u8string();
+        if(stem != tipl::remove_all_suffix(file))
+            continue;
+        auto path = tipl::qt::to_path(QStandardPaths::writableLocation(
+                        QStandardPaths::AppLocalDataLocation))/subdir/file;
+        std::filesystem::create_directories(path.parent_path());
+        const std::string key = std::string(subdir)+"/"+file;
+        if((!checked.insert(key).second && std::filesystem::exists(path)) ||
+           download_file(url,path,error_msg,true))
+            return path;
+        return {};
+    }
+    error_msg = "cannot find model: "+name;
+    return {};
+}
 bool download_unet_model(tipl::ml3d::tissue_seg& unet,const std::string& name)
 {
-    static std::unordered_set<std::string> checked;
-    for(const auto& list : unet_http)
-        for(const auto& url : list)
-        {
-            tipl::progress p("loading segmentation model",true);
-            auto file = std::filesystem::path(url).filename().u8string();
-            if(name != tipl::remove_all_suffix(file))
-                continue;
-            auto path = tipl::qt::to_path(QStandardPaths::writableLocation(
-                            QStandardPaths::AppLocalDataLocation))/"unet"/file;
-            return ((!checked.insert(file).second && std::filesystem::exists(path)) ||
-                    download_file(url,path,unet.error_msg,true)) &&
-                   unet.load_model<tipl::io::gz_mat_read>(path);
-        }
-    unet.error_msg = "cannot find model: " + name;
-    return false;
+    auto path = download_model(name,unet.error_msg,"unet");
+    return !path.empty() && unet.load_model<tipl::io::gz_mat_read>(path);
 }
 
 
