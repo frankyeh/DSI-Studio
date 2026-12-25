@@ -172,6 +172,10 @@ std::filesystem::path download_model(const std::string& name,std::string& error_
 {
     if(std::filesystem::is_regular_file(name))
         return name;
+    const std::string stem = std::filesystem::path(name).stem().u8string();
+    if(auto shipped = tipl::qt::to_path(QCoreApplication::applicationDirPath())/subdir/(stem+".nz");
+       std::filesystem::is_regular_file(shipped))
+        return shipped;
     static std::unordered_set<std::string> checked;
     std::vector<std::string> urls;
     if(std::string(subdir) == "unet")
@@ -179,7 +183,6 @@ std::filesystem::path download_model(const std::string& name,std::string& error_
             urls.insert(urls.end(),list.begin(),list.end());
     else
         urls = model_http;
-    const std::string stem = std::filesystem::path(name).stem().u8string();
     for(const auto& url : urls)
     {
         tipl::progress p(std::string("loading model ")+stem,true);
