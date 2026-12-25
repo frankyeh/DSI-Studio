@@ -33,6 +33,7 @@ std::string device_content_file,topup_param_file;
 std::vector<std::string> template_name_list;
 std::vector<std::filesystem::path> qa_template_list,iso_template_list,t1w_template_list,t2w_template_list,wm_template_list,fib_template_list,tract_template_list;
 std::vector<std::vector<std::string> > unet_http,unet_desc,unet_names;
+std::vector<std::string> model_http;
 QString ai_project_dir;
 
 class CustomSliceModel;
@@ -200,7 +201,37 @@ bool load_file_name(void)
     QDir().mkpath(ai_project_dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/ai_projects");
     QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/unet");
 
-    auto unet_info = tipl::read_text_file(unet_dir/"README.md");
+    struct readme_entry
+    {
+        std::string name,desc,url,nz;
+    };
+    auto parse_readme = [](const std::filesystem::path& file)
+    {
+        std::vector<readme_entry> out;
+        if(!std::filesystem::exists(file))
+            return out;
+        for(const auto& line : tipl::read_text_file(file))
+        {
+            if(std::count(line.begin(),line.end(),'|') != 4 ||
+               !tipl::contains(line,".nz") || !tipl::contains(line,"https"))
+                continue;
+            auto col = tipl::split(line,'|');
+            auto link = tipl::trim_space(col[3]);
+            auto b = link.find("https");
+            auto e = link.find(')',b);
+            auto url = link.substr(b,e-b);
+            // a GitHub release asset downloads as fdh:// to fail over across the Fiber Data Hub sources
+            if(auto p = url.find("/releases/download/");tipl::begins_with(url,"https://github.com/") && p != std::string::npos)
+                url = "fdh://"+url.substr(19,p-19)+url.substr(p+18);
+            out.push_back({tipl::trim_space(col[1]),col[2],url,tipl::to_lower(std::filesystem::path(url).filename().u8string())});
+        }
+        return out;
+    };
+
+    const auto unet_entries = parse_readme(unet_dir/"README.md");
+    model_http.clear();
+    for(const auto& e : parse_readme(app_path/"model"/"README.md"))
+        model_http.push_back(e.url);
 
     for(const auto& species : species_list)
     {
@@ -219,37 +250,18 @@ bool load_file_name(void)
         t2w_template_list.push_back((atlas_dir/species/(species+"_T2w.nii.gz")).string());
         wm_template_list.push_back((atlas_dir/species/(species+"_WM.nii.gz")).string());
 
-
         // find all unet models under unet/
-
         {
             std::vector<std::string> http_list,desc_list,name_list;
-            auto species_prefix = tipl::to_lower(species) + "_";
-
-            for(const auto& line : unet_info)
+            auto species_prefix = tipl::to_lower(species)+"_";
+            for(const auto& e : unet_entries)
             {
-                if(std::count(line.begin(),line.end(),'|') != 4 ||
-                    !tipl::contains(line,".nz") || !tipl::contains(line,"https"))
+                if(!tipl::begins_with(e.nz,species_prefix))
                     continue;
-
-                auto col = tipl::split(line,'|');
-                auto name = tipl::trim_space(col[1]);
-                auto link = tipl::trim_space(col[3]);
-                auto b = link.find("https");
-                auto e = link.find(')',b);
-                auto url = link.substr(b,e-b);
-                // a GitHub release asset downloads as fdh:// to fail over across the Fiber Data Hub sources
-                if(auto p = url.find("/releases/download/");tipl::begins_with(url,"https://github.com/") && p != std::string::npos)
-                    url = "fdh://"+url.substr(19,p-19)+url.substr(p+18);
-                auto nz = std::filesystem::path(url).filename().u8string();
-                if(!tipl::begins_with(tipl::to_lower(nz),species_prefix))
-                    continue;
-
-                http_list.push_back(url);
-                name_list.push_back(name);
-                desc_list.push_back(col[2]);
+                http_list.push_back(e.url);
+                name_list.push_back(e.name);
+                desc_list.push_back(e.desc);
             }
-
             unet_http.push_back(std::move(http_list));
             unet_names.push_back(std::move(name_list));
             unet_desc.push_back(std::move(desc_list));
