@@ -221,7 +221,7 @@ public:
     bool is_histology = true;
     bool is_mni = false;
     bool is_be = false;
-    std::future<size_t> template_future;
+    std::shared_future<size_t> template_future;
     size_t matched_template_id = 0;
     bool trackable = true;
     float default_template_vs(void) const
