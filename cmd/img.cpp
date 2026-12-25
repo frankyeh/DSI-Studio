@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <numeric>
+#include <limits>
 #include <mutex>
 #include "img.hpp"
 std::map<std::string,std::string> dicom_dictionary;

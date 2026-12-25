@@ -63,7 +63,10 @@ void auto_track::update_list()
     {
         auto handle = std::make_shared<fib_data>();
         if(handle->load_from_file(file_list.front().toStdString()))
+        {
+            handle->apply_matched_template();
             ui->track_voxel_ratio->setValue(handle->default_track_voxel_ratio());
+        }
     }
     ui->file_list_view->clear();
     ui->file_list_view->addItems(filenames);

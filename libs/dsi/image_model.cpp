@@ -4598,7 +4598,7 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
                 image_info::cube_features feat;
                 if(image_info::prepare_cube_32(src_dwi_data[b0_idx],voxel.vs,feat))
                 {
-                    const auto mode = (!tipl::contains(voxel.steps,"\nflip_") && !tipl::contains(voxel.steps,"\nswap_")) ?
+                    const auto mode = (!tipl::contains("\n"+voxel.steps,"\nflip_") && !tipl::contains("\n"+voxel.steps,"\nswap_")) ?
                                       image_info::animal_24 : image_info::fast_8;
                     detect_future = std::async(std::launch::async,[feat = std::move(feat),mode]
                     {

@@ -1225,7 +1225,7 @@ void fib_data::apply_matched_template(void)
     is_human_data = (id == 0);
     if(id != 0 && template_id == 0 && !mapping_running && s2t.empty())
         set_template_id(id);
-    tipl::out() << "matched template: " << template_name_list[template_id];
+    tipl::out() << "matched template: " << template_name_list[id];
 }
 
 size_t fib_data::get_name_index(const std::string& index_name) const

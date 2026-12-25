@@ -579,6 +579,7 @@ void setup_trk_param(std::shared_ptr<fib_data> handle,ThreadData& tracking_threa
 extern std::vector<std::string> template_name_list;
 void set_template(std::shared_ptr<fib_data> handle,tipl::program_option<tipl::out>& po)
 {
+    handle->apply_matched_template();
     if(po.has("template") || handle->tractography_atlas_file_name.empty())
         handle->set_template_id(
             po.get("template",template_name_list,size_t(0)));
