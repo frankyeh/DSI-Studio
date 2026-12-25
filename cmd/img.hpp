@@ -3,6 +3,8 @@
 
 #include "zlib.h"
 #include "TIPL/tipl.hpp"
+#include <array>
+#include <iomanip>
 
 class variant_image{
 public:
@@ -297,5 +299,222 @@ public:
         return out.str();
     }
 };
+
+struct image_info_result
+{
+    int rot_idx = 3; // identity index in SO(3)_oct
+    float orientation_conf = 0.0f,orientation_margin = 0.0f;
+    int lr_axis = -1;
+    float lr_conf = 0.0f;
+    bool auto_apply = false;
+
+    std::array<float,6> species_probs{};
+    float scale_10x_prob = 0.0f;
+    bool species_ood = false;
+
+    std::array<float,4> modality_probs{};
+    float brain_only_prob = 0.0f;
+    bool fov_truncated = false,thin_slab = false;
+
+    bool needs_visual_qc(void) const{return !auto_apply || species_ood;}
+};
+
+#ifndef __CUDACC__
+class image_info
+{
+public:
+    mutable std::string error_msg;
+    bool loaded(void) const{return is_loaded_;}
+
+    struct cube_features
+    {
+        std::vector<float> ch3 = std::vector<float>(3*32*32*32,0.0f); // (c,z,y,x): [I_norm,E_norm,H_mask]
+        std::array<float,3> rel_vs{1.0f,1.0f,1.0f};
+        std::array<float,6> scalars{}; // log10(iso_step),log10(gmean_vs),log10(min_dim),log10(aniso),res_bias,bg_zero
+        bool thin_slab = false,fov_truncated = false;
+    };
+
+    struct dense
+    {
+        std::vector<float> w,b;
+        int in = 0,out = 0;
+        void forward(const float* x,float* y,bool leaky) const;
+    };
+
+    template<typename reader>
+    bool load_model(const std::filesystem::path& file_name)
+    {
+        reader in;
+        if(!in.load_from_file(file_name))
+            return error_msg = "cannot open file: "+file_name.u8string(),false;
+        if(!in.read("scorer_arch",scorer_arch_) || !in.read("aux_arch",aux_arch_))
+            return error_msg = "invalid image_info model format: missing arch",false;
+
+        std::string sp_str,mod_str;
+        if(in.read("species_labels",sp_str) && !sp_str.empty())
+            species_labels_ = tipl::split(sp_str,'\n');
+        if(in.read("modality_labels",mod_str) && !mod_str.empty())
+            modality_labels_ = tipl::split(mod_str,'\n');
+        if(species_labels_.size() > 6 || modality_labels_.size() > 4)
+            return error_msg = "unsupported label count in image_info model",false;
+
+        auto load_trunk = [&](const std::string& arch,const char* prefix,size_t expected_out,std::vector<float>& out_w) -> bool
+        {
+            tipl::ml3d::network net(arch,3);
+            net.init_image({32,32,32});
+            if(net.out_size != expected_out)
+                return error_msg = std::string("unexpected trunk output size for ")+prefix,false;
+            auto params = net.parameters();
+            out_w.resize(net.param_size());
+            size_t pos = 0;
+            for(size_t i = 0;i < params.size();++i)
+            {
+                if(!params[i].second)
+                    continue;
+                const std::string key = std::string(prefix)+std::to_string(i);
+                unsigned int tr = 0,tc = 0;
+                if(!in.has(key) || !in.get_col_row(key,tr,tc) || size_t(tr)*size_t(tc) != params[i].second)
+                    return error_msg = "tensor mismatch: "+key,false;
+                if(!in.read(key,out_w.data()+pos,out_w.data()+pos+params[i].second))
+                    return error_msg = "failed reading: "+key,false;
+                pos += params[i].second;
+            }
+            return true;
+        };
+
+        auto load_mlp = [&](const char* prefix,int expected_in,int expected_out,std::vector<dense>& layers) -> bool
+        {
+            layers.clear();
+            for(int i = 0;;++i)
+            {
+                const std::string kw = std::string(prefix)+std::to_string(i)+"_w";
+                const std::string kb = std::string(prefix)+std::to_string(i)+"_b";
+                if(!in.has(kw))
+                    break;
+                dense d;
+                if(!in.read_as_vector(kw,d.w) || !in.read_as_vector(kb,d.b) || d.b.empty() || d.w.size()%d.b.size() != 0)
+                    return error_msg = "missing or invalid dense layer: "+kw,false;
+                d.out = int(d.b.size());
+                d.in = int(d.w.size()/d.b.size());
+                const int want_in = layers.empty() ? expected_in : layers.back().out;
+                if(d.in != want_in)
+                    return error_msg = "dense input mismatch: "+kw,false;
+                layers.push_back(std::move(d));
+            }
+            if(layers.empty() || layers.back().out != expected_out)
+                return error_msg = std::string("invalid MLP output shape for ")+prefix,false;
+            return true;
+        };
+
+        const int aux_out = int(species_labels_.size()+modality_labels_.size()+2);
+        if(!load_trunk(scorer_arch_,"scorer_tensor",384,scorer_weights_) ||
+           !load_trunk(aux_arch_,"aux_tensor",48*64,aux_weights_) ||
+           !load_mlp("scorer_mlp",387,1,scorer_mlp_) ||
+           !load_mlp("aux_mlp",102,aux_out,aux_mlp_))
+            return false;
+
+        std::vector<float> tmp;
+        if(!in.read_as_vector("sc_mu",tmp) || tmp.size() != 6)
+            return error_msg = "missing or invalid tensor: sc_mu",false;
+        std::copy_n(tmp.begin(),6,sc_mu_.begin());
+        if(!in.read_as_vector("sc_sd",tmp) || tmp.size() != 6)
+            return error_msg = "missing or invalid tensor: sc_sd",false;
+        std::copy_n(tmp.begin(),6,sc_sd_.begin());
+
+        in.read("temp_ori",temp_ori_);
+        in.read("temp_sp",temp_sp_);
+        in.read("temp_mod",temp_mod_);
+        if(in.read_as_vector("gate_thresholds",tmp) && tmp.size() >= 4)
+            std::copy_n(tmp.begin(),4,gate_thresholds_.begin());
+
+        is_loaded_ = true;
+        return true;
+    }
+
+    template<typename image_type>
+    static bool prepare_cube_32(const image_type& I,const tipl::vector<3>& vs,cube_features& feat)
+    {
+        if(I.empty() || vs[0] <= 0.0f || vs[1] <= 0.0f || vs[2] <= 0.0f)
+            return false;
+        const float vx = std::fabs(vs[0]),vy = std::fabs(vs[1]),vz = std::fabs(vs[2]);
+        const float fov_x = float(I.width())*vx,fov_y = float(I.height())*vy,fov_z = float(I.depth())*vz;
+        const float step = std::max({fov_x,fov_y,fov_z})/64.0f;
+        if(step <= 0.0f)
+            return false;
+        const int tx = std::clamp(int(std::lround(fov_x/step)),4,64);
+        const int ty = std::clamp(int(std::lround(fov_y/step)),4,64);
+        const int tz = std::clamp(int(std::lround(fov_z/step)),4,64);
+        tipl::image<3,float> iso(tipl::shape<3>(tx,ty,tz));
+        resample_trilinear(I,iso,tx,ty,tz);
+        return prepare_cube_from_iso(iso,I.shape(),vs,step,feat);
+    }
+
+    template<typename image_type>
+    bool analyze(const image_type& I,const tipl::vector<3>& vs,image_info_result& out,bool force_full_24 = false) const
+    {
+        cube_features feat;
+        if(!prepare_cube_32(I,vs,feat))
+            return error_msg = "failed to prepare 32^3 image_info cube",false;
+        return analyze_cube(feat,out,force_full_24);
+    }
+
+    bool analyze_cube(const cube_features& feat,image_info_result& out,bool force_full_24 = false) const;
+    bool score_all_24(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,std::array<float,24>& scores) const;
+    std::string format_result(const image_info_result& r,bool json = false) const;
+    static std::vector<char> octahedral_seq(int rot_idx);
+    static std::string orientation_cmd(int rot_idx);
+
+private:
+    bool is_loaded_ = false;
+    std::string scorer_arch_,aux_arch_;
+    std::vector<float> scorer_weights_,aux_weights_;
+    std::vector<dense> scorer_mlp_,aux_mlp_;
+    std::array<float,6> sc_mu_{},sc_sd_{1.0f,1.0f,1.0f,1.0f,1.0f,1.0f};
+    float temp_ori_ = 1.0f,temp_sp_ = 1.0f,temp_mod_ = 1.0f;
+    std::array<float,4> gate_thresholds_{0.75f,0.35f,0.35f,0.45f};
+    std::vector<std::string> species_labels_ = {"human","human-neonate","rhesus","marmoset","rat","mouse"};
+    std::vector<std::string> modality_labels_ = {"T1w","T2w","FLAIR","DWI"};
+
+    static bool prepare_cube_from_iso(const tipl::image<3,float>& iso,const tipl::shape<3>& orig_shape,const tipl::vector<3>& vs,float step,cube_features& feat);
+    static void softmax_vec(const float* logits,float* probs,int n,float temp);
+    static void rotate_cube_and_vs(const std::vector<float>& src,std::array<float,3>& rv,int rot_idx,std::vector<float>& dst);
+    static void run_mlp(const std::vector<dense>& layers,std::vector<float>& cur,std::vector<float>& next);
+    void score_views(const std::vector<float>& ch3,const std::array<float,3>& rel_vs,const std::vector<int>& ids,std::array<float,24>& logits) const;
+    bool score_orientation(const cube_features& feat,image_info_result& out,bool force_full_24) const;
+    bool run_aux_heads(const cube_features& feat,int rot_idx,image_info_result& out) const;
+
+    template<typename image_type>
+    static void resample_trilinear(const image_type& src,tipl::image<3,float>& dst,int tx,int ty,int tz)
+    {
+        const int sx = int(src.width()),sy = int(src.height()),sz = int(src.depth());
+        const float rx = tx > 1 ? float(sx-1)/float(tx-1) : 0.0f;
+        const float ry = ty > 1 ? float(sy-1)/float(ty-1) : 0.0f;
+        const float rz = tz > 1 ? float(sz-1)/float(tz-1) : 0.0f;
+        for(int z = 0;z < tz;++z)
+        {
+            const float fz = float(z)*rz;
+            const int z0 = std::min(sz-1,int(fz)),z1 = std::min(sz-1,z0+1);
+            const float wz = fz-float(z0);
+            for(int y = 0;y < ty;++y)
+            {
+                const float fy = float(y)*ry;
+                const int y0 = std::min(sy-1,int(fy)),y1 = std::min(sy-1,y0+1);
+                const float wy = fy-float(y0);
+                for(int x = 0;x < tx;++x)
+                {
+                    const float fx = float(x)*rx;
+                    const int x0 = std::min(sx-1,int(fx)),x1 = std::min(sx-1,x0+1);
+                    const float wx = fx-float(x0);
+                    const float c00 = float(src.at(x0,y0,z0))*(1.0f-wx)+float(src.at(x1,y0,z0))*wx;
+                    const float c10 = float(src.at(x0,y1,z0))*(1.0f-wx)+float(src.at(x1,y1,z0))*wx;
+                    const float c01 = float(src.at(x0,y0,z1))*(1.0f-wx)+float(src.at(x1,y0,z1))*wx;
+                    const float c11 = float(src.at(x0,y1,z1))*(1.0f-wx)+float(src.at(x1,y1,z1))*wx;
+                    dst.at(x,y,z) = (c00*(1.0f-wy)+c10*wy)*(1.0f-wz)+(c01*(1.0f-wy)+c11*wy)*wz;
+                }
+            }
+        }
+    }
+};
+#endif // __CUDACC__
 
 #endif // IMG_HPP
