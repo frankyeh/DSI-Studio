@@ -1460,8 +1460,11 @@ void src_data::flip_dwi(unsigned char type)
         else
             std::swap(src_bvectors[index][type-3],src_bvectors[index][(type-2)%3]);
     }
-    if(type >=3 )
+    if(type >= 3)
+    {
         std::swap(voxel.vs[type-3],voxel.vs[(type-2)%3]);
+        tipl::io::rescale_srow_vs(voxel.trans_to_mni,voxel.vs);
+    }
     tipl::flip(dwi,type);
     tipl::flip(voxel.mask,type);
     tipl::progress prog("flip image");
