@@ -1781,103 +1781,67 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
     for(int a = 0;a < 3;++a)
         v[a] = (vs[a] > 0.0f && std::isfinite(vs[a])) ? double(vs[a]) : 1.0;
 
-    // 1) corner-based air threshold and multithreaded foreground bounding box
+    // 1) winsorized Otsu scale, inverse-variance soft weight (var(log I) ~ sigma^2 / I^2), and bounding box
     size_t step = std::max<size_t>(1,n_vox/50000);
     while(step > 1 && std::gcd(step,plane) > 1)
         ++step;
-    std::vector<double> pos;
+    std::vector<float> pos;
     pos.reserve(65536);
     for(size_t i = 0;i < n_vox;i += step)
         if(std::isfinite(I[i]) && I[i] > 0.0f)
-            pos.push_back(double(I[i]));
+            pos.push_back(I[i]);
     if(pos.empty() && step > 1)
         for(size_t i = 0;i < n_vox;++i)
             if(std::isfinite(I[i]) && I[i] > 0.0f)
-                pos.push_back(double(I[i]));
+                pos.push_back(I[i]);
     if(pos.empty())
         return false;
 
-    double thr = 0.0;
+    const auto top = pos.begin()+size_t(0.995*double(pos.size()-1));
+    std::nth_element(pos.begin(),top,pos.end());
+    std::fill(top,pos.end(),*top);
+    const double level = double(tipl::segmentation::otsu_threshold(pos,0));
+    auto weight = [level](double val) -> double
     {
-        const int cx = std::max(2,w/10),cy = std::max(2,h/10),cz = std::max(2,d/10);
-        size_t corner_total = size_t(8)*cx*cy*cz;
-        std::vector<double> cpos;
-        cpos.reserve(corner_total);
-        for(int iz = 0;iz < 2;++iz)
-        for(int iy = 0;iy < 2;++iy)
-        for(int ix = 0;ix < 2;++ix)
-        {
-            const int zs = iz ? d-cz : 0,ys = iy ? h-cy : 0,xs = ix ? w-cx : 0;
-            const float* sz = I.data()+size_t(zs)*plane+size_t(ys)*w+xs;
-            for(int z = 0;z < cz;++z,sz += plane)
-            {
-                const float* sy = sz;
-                for(int y = 0;y < cy;++y,sy += w)
-                    for(int x = 0;x < cx;++x)
-                        if(std::isfinite(sy[x]) && sy[x] > 0.0f)
-                            cpos.push_back(double(sy[x]));
-            }
-        }
-        if(cpos.size()*4 >= corner_total && !cpos.empty())
-        {
-            const double cmed = tipl::median(cpos.begin(),cpos.end());
-            const double cmad = 1.4826*tipl::median_absolute_deviation(cpos.begin(),cpos.end(),cmed);
-            const double cthr = cmed+3.0*std::max(cmad,0.5*cmed);
-            std::vector<double> cand;
-            cand.reserve(pos.size());
-            for(double val : pos)
-                if(val > cthr)
-                    cand.push_back(val);
-            auto& p50_src = cand.size() >= 16 ? cand : pos;
-            const double p50 = tipl::median(p50_src.begin(),p50_src.end());
-            thr = std::min(cthr,0.25*p50);
-        }
-    }
+        if(!std::isfinite(val) || val <= 0.0)
+            return 0.0;
+        if(val >= level)
+            return 1.0;
+        const double r = val/level;
+        return r*r;
+    };
 
-    auto is_fg = [&](float val){return std::isfinite(val) && double(val) > thr;};
-    tipl::vector<3,int> lo,hi;
+    tipl::vector<3,int> lo(w,h,d),hi(-1,-1,-1);
     size_t fg_count = 0;
     std::vector<size_t> slice_cnt(d,0);
     std::vector<int> z_xlo(d),z_xhi(d),z_ylo(d),z_yhi(d);
-    auto scan_bbox = [&](void)
+    tipl::par_for(size_t(d),[&](size_t z)
     {
-        tipl::par_for(size_t(d),[&](size_t z)
+        int xl = w,xh = -1,yl = h,yh = -1;
+        size_t cnt = 0;
+        const float* row = I.data()+z*plane;
+        for(int y = 0;y < h;++y,row += w)
+            for(int x = 0;x < w;++x)
+                if(weight(row[x]) > 0.0)
+                {
+                    ++cnt;
+                    if(x < xl) xl = x;
+                    if(x > xh) xh = x;
+                    if(y < yl) yl = y;
+                    if(y > yh) yh = y;
+                }
+        slice_cnt[z] = cnt;
+        z_xlo[z] = xl;z_xhi[z] = xh;
+        z_ylo[z] = yl;z_yhi[z] = yh;
+    });
+    for(int z = 0;z < d;++z)
+        if(slice_cnt[z])
         {
-            int xl = w,xh = -1,yl = h,yh = -1;
-            size_t cnt = 0;
-            const float* row = I.data()+z*plane;
-            for(int y = 0;y < h;++y,row += w)
-                for(int x = 0;x < w;++x)
-                    if(is_fg(row[x]))
-                    {
-                        ++cnt;
-                        if(x < xl) xl = x;
-                        if(x > xh) xh = x;
-                        if(y < yl) yl = y;
-                        if(y > yh) yh = y;
-                    }
-            slice_cnt[z] = cnt;
-            z_xlo[z] = xl;z_xhi[z] = xh;
-            z_ylo[z] = yl;z_yhi[z] = yh;
-        });
-        fg_count = 0;
-        lo = tipl::vector<3,int>(w,h,d);
-        hi = tipl::vector<3,int>(-1,-1,-1);
-        for(int z = 0;z < d;++z)
-            if(slice_cnt[z])
-            {
-                fg_count += slice_cnt[z];
-                lo[0] = std::min(lo[0],z_xlo[z]);hi[0] = std::max(hi[0],z_xhi[z]);
-                lo[1] = std::min(lo[1],z_ylo[z]);hi[1] = std::max(hi[1],z_yhi[z]);
-                lo[2] = std::min(lo[2],z);       hi[2] = std::max(hi[2],z);
-            }
-    };
-    scan_bbox();
-    if(fg_count < 64 && thr > 0.0)
-    {
-        thr = 0.0;
-        scan_bbox();
-    }
+            fg_count += slice_cnt[z];
+            lo[0] = std::min(lo[0],z_xlo[z]);hi[0] = std::max(hi[0],z_xhi[z]);
+            lo[1] = std::min(lo[1],z_ylo[z]);hi[1] = std::max(hi[1],z_yhi[z]);
+            lo[2] = std::min(lo[2],z);       hi[2] = std::max(hi[2],z);
+        }
     if(fg_count < 16 || hi[0] < lo[0] || hi[1] < lo[1] || hi[2] < lo[2])
         return false;
 
@@ -1931,23 +1895,25 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
             for(int px = 0;px < pnx;++px)
             {
                 const int x0 = lo[0]+px*f[0],x1 = std::min(hi[0]+1,x0+f[0]);
-                double sum_val = 0.0;
-                size_t cnt = 0;
+                double sum_val = 0.0,sum_w = 0.0;
                 for(int z = z0;z < z1;++z)
                 {
                     const float* sy = I.data()+size_t(z)*plane+size_t(y0)*w;
                     for(int y = y0;y < y1;++y,sy += w)
                         for(int x = x0;x < x1;++x)
-                            if(is_fg(sy[x]))
+                        {
+                            const double vw = weight(sy[x]);
+                            if(vw > 0.0)
                             {
-                                sum_val += std::log(double(sy[x]));
-                                ++cnt;
+                                sum_val += vw*std::log(double(sy[x]));
+                                sum_w += vw;
                             }
+                        }
                 }
-                if(cnt > 0)
+                if(sum_w > 0.0)
                 {
-                    grid_val[p_row+px] = sum_val/double(cnt);
-                    grid_w[p_row+px] = double(cnt);
+                    grid_val[p_row+px] = sum_val/sum_w;
+                    grid_w[p_row+px] = sum_w;
                 }
             }
         }
@@ -2377,14 +2343,15 @@ bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,
                 const double* p = cx+px.i0;
                 const float val = std::clamp(float(px.b[0]*p[0]+px.b[1]*p[1]+px.b[2]*p[2]+px.b[3]*p[3]),-max_log,max_log);
                 out_y[x] = val;
-                if(is_fg(in_y[x]))
-                    slice_fg_sum += double(val);
+                const double vw = weight(in_y[x]);
+                if(vw > 0.0)
+                    slice_fg_sum += vw*double(val);
             }
         }
         z_sum[z] = slice_fg_sum;
     });
 
-    tipl::minus_constant(log_bias_field,float(tipl::sum(z_sum.begin(),z_sum.end())/double(fg_count)));
+    tipl::minus_constant(log_bias_field,float(tipl::sum(z_sum.begin(),z_sum.end())/w_sum));
     tipl::upper_lower_threshold(log_bias_field,-max_log,max_log);
     return true;
 }
