@@ -13,9 +13,10 @@ protected:
     tipl::shape<3> native_geo;
     tipl::vector<3> native_vs;
 protected:
-    tipl::image<3,tipl::vector<3> > cdm_dis,mapping;
+    tipl::image<3,tipl::vector<3> > mapping;
 protected:
-    tipl::transformation_matrix<float> affine;
+    tipl::matrix<3,3,float> affine_phys;
+    tipl::vector<3> half_inv_vs;
 protected:
     std::vector<float> jdet;
 protected:
@@ -44,7 +45,6 @@ public:
         auto native_trans = reg.IR;
 
 
-        bool t1w_reg = false;
         if(!voxel.other_modality_template.empty())
         {
             tipl::out() << "adding " << voxel.other_modality_template << " as template for registration";
@@ -57,7 +57,6 @@ public:
             reg.Ivs = voxel.vs = voxel.other_modality_vs;
             for(size_t i = 0;i < 2;++i)
                 reg.I[i] = tipl::resample(reg.I[i],voxel.other_modality_subject.shape(),voxel.other_modality_trans);
-            t1w_reg = true;
         }
 
         reg.match_resolution(false);
@@ -126,11 +125,17 @@ public:
 
             reg.to_I_space(native_geo,native_trans);
             reg.to_It_space(new_Its,new_ItR);
-            affine = reg.T();
-            if(t1w_reg)
-                affine.accumulate(voxel.other_modality_trans);
-            cdm_dis.swap(reg.t2f_dis);
+            const auto affine = reg.T();
             mapping.swap(reg.to2from);
+            // Physical Jacobian fallback for edge voxels: native mm per template mm (matches reg.to2from)
+            for(unsigned int i = 0;i < 3;++i)
+                if(!(native_vs[i] > 0.0f && std::isfinite(native_vs[i]) && reg.Itvs[i] > 0.0f && std::isfinite(reg.Itvs[i])))
+                    throw std::runtime_error("invalid voxel size for QSDR Jacobian");
+            for(unsigned int j = 0;j < 3;++j)
+                half_inv_vs[j] = 0.5f/reg.Itvs[j];
+            for(unsigned int i = 0;i < 3;++i)
+                for(unsigned int j = 0;j < 3;++j)
+                    affine_phys[i*3+j] = affine[i*3+j]*native_vs[i]/reg.Itvs[j];
 
         }
 
@@ -189,16 +194,22 @@ public:
     }
     virtual void run(Voxel& voxel, VoxelData& data)
     {
-        // calculate jacobian
+        // calculate physical Jacobian (native mm per template mm) directly from the sampling map
         {
-            std::copy_n(affine.data(),9,data.jacobian.begin());
             tipl::pixel_index<3> pos_index(data.voxel_index,voxel.dim);
-            if(!cdm_dis.shape().is_edge(pos_index))
+            if(!mapping.shape().is_edge(pos_index))
             {
-                tipl::matrix<3,3,float> M;
-                tipl::jacobian_dis_at(cdm_dis,pos_index,M.begin());
-                data.jacobian *= M;
+                const size_t w = mapping.width(),wh = mapping.plane_size();
+                const size_t idx = pos_index.index();
+                const auto vx = (mapping[idx+1]-mapping[idx-1])*half_inv_vs[0];
+                const auto vy = (mapping[idx+w]-mapping[idx-w])*half_inv_vs[1];
+                const auto vz = (mapping[idx+wh]-mapping[idx-wh])*half_inv_vs[2];
+                data.jacobian[0] = vx[0]*native_vs[0]; data.jacobian[1] = vy[0]*native_vs[0]; data.jacobian[2] = vz[0]*native_vs[0];
+                data.jacobian[3] = vx[1]*native_vs[1]; data.jacobian[4] = vy[1]*native_vs[1]; data.jacobian[5] = vz[1]*native_vs[1];
+                data.jacobian[6] = vx[2]*native_vs[2]; data.jacobian[7] = vy[2]*native_vs[2]; data.jacobian[8] = vz[2]*native_vs[2];
             }
+            else
+                data.jacobian = affine_phys;
         }
 
         data.space.resize(ptr_images.size()); // before the out-of-fov return, so the zeros cover every dwi even at a thread's first voxel
