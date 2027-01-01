@@ -263,20 +263,25 @@ public:
     }
     virtual void run(Voxel& voxel, VoxelData& data)
     {
-        if(!src_bvectors.empty() && data.jacobian.det() != 0.0f) // zero outside the native fov
+        if(!src_bvectors.empty()) // zero outside the native fov or at singular Jacobian
         {
-            for(unsigned int j = 0;j < new_shell[0];++j) // b0
-                voxel.dwi_output[j][data.voxel_index] = data.space[j];
-            for(unsigned int k = 0;k+1 < shell.size();++k)
+            auto grad_trans = data.jacobian;
+            if(grad_trans.inv())
             {
-                unsigned int from = shell[k],to = shell[k+1];
-                for(unsigned int j = new_shell[k];j < new_shell[k+1];++j)
+                tipl::mat::transpose(grad_trans.begin(),tipl::dim<3,3>());
+                for(unsigned int j = 0;j < new_shell[0];++j) // b0
+                    voxel.dwi_output[j][data.voxel_index] = data.space[j];
+                for(unsigned int k = 0;k+1 < shell.size();++k)
                 {
-                    auto dir = voxel.bvectors[j]; // the qsdr convention: balanced template direction t evaluates native normalize(J t)
-                    dir.rotate(data.jacobian);
-                    dir.normalize();
-                    auto w = shell_weights(src_bvectors,from,to,dir);
-                    voxel.dwi_output[j][data.voxel_index] = float(std::inner_product(w.begin(),w.end(),data.space.begin()+from,0.0));
+                    unsigned int from = shell[k],to = shell[k+1];
+                    for(unsigned int j = new_shell[k];j < new_shell[k+1];++j)
+                    {
+                        auto dir = voxel.bvectors[j]; // covector gradient transport: native normalize(J^-T g) preserves (J^-T g).(J v) = g.v
+                        dir.rotate(grad_trans);
+                        dir.normalize();
+                        auto w = shell_weights(src_bvectors,from,to,dir);
+                        voxel.dwi_output[j][data.voxel_index] = float(std::inner_product(w.begin(),w.end(),data.space.begin()+from,0.0));
+                    }
                 }
             }
         }
