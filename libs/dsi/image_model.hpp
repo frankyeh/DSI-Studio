@@ -182,6 +182,7 @@ public:
     void draw_mask(tipl::color_image& buffer,int position);
     void update_dwi_sum(void);
     void update_mask(void);
+    void set_template_id(size_t new_id);
     bool warp_b0_to_image(tipl::reg::mm_reg<tipl::out>& r);
     bool warp_to_template(tipl::reg::mm_reg<tipl::out>& r);
     bool mask_from_unet(tipl::image<3> b0 = tipl::image<3>());

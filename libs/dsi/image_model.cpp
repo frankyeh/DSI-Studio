@@ -4342,6 +4342,19 @@ void save_idx(const std::filesystem::path& file_name,std::shared_ptr<tipl::io::g
     }
 }
 size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs);
+void src_data::set_template_id(size_t new_id)
+{
+    voxel.template_id = new_id;
+    is_human_data = (voxel.template_id < template_name_list.size() && template_name_list[voxel.template_id] == "human");
+    voxel.dti_ignore_high_b = is_human_data;
+    if(is_human_data)
+    {
+        float reso = std::max<float>(voxel.vs[0],voxel.vs[2]);
+        voxel.qsdr_reso = reso > 1.75f ? 2.0f : (reso >= 1.5f ? 1.5f : 1.0f);
+    }
+    else
+        voxel.qsdr_reso = voxel.vs[2];
+}
 bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_files,bool sort_btable)
 {
     if(dwi_files.empty())
@@ -4395,8 +4408,7 @@ bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_file
         voxel.mask = dwi_files.front()->mask;
         apply_mask = true;
     }
-    voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
-    is_human_data = (voxel.template_id == 0);
+    set_template_id(match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs));
     dwi_files.clear();
     return true;
 }
@@ -4562,24 +4574,16 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
         if(voxel.mask.empty())
             update_mask();
         voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
-        is_human_data = (voxel.template_id == 0);
     }
     return true;
     }();
     if(result)
     {
         voxel.method_id = 4;
-        voxel.dti_ignore_high_b = is_human_data;
         voxel.other_output = "fa,md,rd";
         voxel.param[0] = tipl::max_value(src_bvalues) < 5000.0f ? voxel.param[0] : get_optimal_L();
         voxel.r2_weighted = false;
-        if(is_human_data)
-        {
-            float reso = std::max<float>(voxel.vs[0],voxel.vs[2]);
-            voxel.qsdr_reso = reso > 1.75f ? 2.0f : (reso >= 1.5f ? 1.5f : 1.0f);
-        }
-        else
-            voxel.qsdr_reso = voxel.vs[2];
+        set_template_id(voxel.template_id);
     }
     return result;
 }

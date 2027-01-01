@@ -1213,8 +1213,21 @@ size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector
 void fib_data::match_template(void)
 {
     set_template_id(match_volume(mask,vs));
-    is_human_data = (template_id == 0);
-    tipl::out() << "matched template: " << template_name_list[template_id];
+    if(template_id < template_name_list.size())
+        tipl::out() << "matched template: " << template_name_list[template_id];
+}
+float fib_data::default_template_vs(void) const
+{
+    if(template_id >= template_name_list.size())
+        return 1.0f;
+    const auto& name = template_name_list[template_id];
+    const std::pair<const char*,float> table[] = {
+        {"human",2.0f},{"human-neonate",1.25f},{"chimpanzee",1.25f},
+        {"rhesus",1.0f},{"marmoset",0.25f},{"rat",0.25f},{"mouse",0.1f}};
+    for(const auto& e : table)
+        if(name == e.first)
+            return e.second;
+    return 1.0f;
 }
 
 size_t fib_data::get_name_index(const std::string& index_name) const
@@ -1480,6 +1493,9 @@ void fib_data::set_tractography_atlas(const std::filesystem::path& atlas_file_na
 
 void fib_data::set_template_id(size_t new_id)
 {
+    if(new_id >= template_name_list.size())
+        return;
+    is_human_data = (template_name_list[new_id] == "human");
     if(new_id != template_id || tractography_atlas_file_name.empty())
     {
         template_id = new_id;

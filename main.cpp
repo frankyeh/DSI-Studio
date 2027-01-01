@@ -57,15 +57,18 @@ size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector
         if(count > max_axial_volume)
             max_axial_volume = count;
     }
+    if(max_axial_volume == 0 || vs[0] <= 0.0f || vs[1] <= 0.0f)
+        return 0;
     float cur_volume = max_axial_volume*vs[0]*vs[1];
+    // chimpanzee overlaps human-neonate in 2D axial area; select explicitly via --template=chimpanzee
     const std::pair<const char*,float> template_volume[] = {
         {"human",22086.2f},{"human-neonate",8047.0f},{"rhesus",3556.0f},{"marmoset",646.72f},{"rat",367.44f},{"mouse",111.75f}};
 
     const char* best_template_name = template_volume[0].first;
-    float best_dif = std::fabs(template_volume[0].second-cur_volume);
+    float best_dif = std::fabs(std::log(template_volume[0].second/cur_volume));
     for(size_t i = 1;i < std::size(template_volume);++i)
     {
-        float cur_dif = std::fabs(template_volume[i].second-cur_volume);
+        float cur_dif = std::fabs(std::log(template_volume[i].second/cur_volume));
         if(cur_dif < best_dif)
         {
             best_dif = cur_dif;
@@ -179,18 +182,19 @@ bool load_file_name(void)
         auto get_rank = [](const std::string& d)
         {
             int rank = 0;
-            for(const auto& k : {"human","chimpanzee","rhesus","marmoset","rat","mouse"})
+            for(const auto& k : {"human","human-neonate","chimpanzee","rhesus","marmoset","rat","mouse"})
             {
-                if(d.find(k) != std::string::npos)
+                if(d == k)
                     return rank;
                 ++rank;
             }
             return rank;
         };
 
-        std::stable_sort(species_list.begin(),species_list.end(),[&](const std::string& a,const std::string& b)
+        std::sort(species_list.begin(),species_list.end(),[&](const std::string& a,const std::string& b)
         {
-            return get_rank(a) < get_rank(b);
+            int ra = get_rank(a),rb = get_rank(b);
+            return ra != rb ? ra < rb : a < b;
         });
     }
 

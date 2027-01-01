@@ -222,21 +222,7 @@ public:
     bool is_be = false;
     size_t matched_template_id = 0;
     bool trackable = true;
-    float default_template_vs(void) const
-    {
-        const float template_default_vs[] = {
-        2.0f,   //  human
-        1.25f,  //  neonate
-        1.25f,  //  chimpanzee
-        1.00f,  //  rhesus
-        0.25f,  //  marmoset
-        0.25f,  //  rat
-        0.1f,   //  mouse
-        1.0f,
-        1.0f
-        };
-        return template_default_vs[template_id];
-    }
+    float default_template_vs(void) const;
     float default_track_voxel_ratio(void) const
     {
         float ratio = vs[0] / default_template_vs();

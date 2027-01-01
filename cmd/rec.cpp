@@ -20,6 +20,9 @@ int rec(tipl::program_option<tipl::out>& po)
     float max_reso = std::max({src.voxel.vs[0],src.voxel.vs[1],src.voxel.vs[2]});
     {
         tipl::progress prog("reconstruction parameters");
+        size_t tid = po.get("template",template_name_list,src.voxel.template_id);
+        if(tid != src.voxel.template_id)
+            src.set_template_id(tid);
         src.voxel.method_id = uint8_t(po.get("method",int(src.voxel.method_id)));
         src.voxel.dti_ignore_high_b = po.get("dti_ignore_high_b",src.voxel.dti_ignore_high_b);
         src.voxel.other_output = po.get("other_output",src.voxel.other_output);
@@ -34,8 +37,6 @@ int rec(tipl::program_option<tipl::out>& po)
                 src.voxel.reg_param.smoothing = po.get("reg_smoothing",src.voxel.reg_param.smoothing);
             }
         }
-        src.voxel.template_id =
-            po.get("template",template_name_list,src.voxel.template_id);
         if(src.voxel.method_id == 7) // is qsdr
         {
             src.voxel.qsdr_reso = po.get("qsdr_reso",src.voxel.qsdr_reso);
