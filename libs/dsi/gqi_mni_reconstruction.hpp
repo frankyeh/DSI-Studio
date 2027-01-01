@@ -42,23 +42,27 @@ public:
         reg.Is = native_geo = voxel.dim;
         reg.Ivs = native_vs = voxel.vs;
         tipl::io::initial_nifti_srow(reg.IR,native_geo,native_vs);
-        auto native_trans = reg.IR;
-
 
         if(!voxel.other_modality_template.empty())
         {
             tipl::out() << "adding " << voxel.other_modality_template << " as template for registration";
             if(!reg.load_template<tipl::io::gz_nifti>(2,voxel.other_modality_template))
                 throw std::runtime_error(std::string("cannot load template: ") + voxel.other_modality_template);
+            for(unsigned int i = 0;i < 3;++i)
+                if(!(voxel.other_modality_vs[i] > 0.0f && std::isfinite(voxel.other_modality_vs[i])))
+                    throw std::runtime_error("invalid voxel size in registration modality");
             reg.modality_names[2] = "other";
             tipl::out() << "moving QA/ISO to the registration modality space";
             reg.I[2] = tipl::reg::subject_image_pre(tipl::image<3>(voxel.other_modality_subject));
             reg.Is = voxel.other_modality_subject.shape();
-            reg.Ivs = voxel.vs = voxel.other_modality_vs;
+            reg.Ivs = voxel.other_modality_vs;
+            tipl::io::initial_nifti_srow(reg.IR,reg.Is,reg.Ivs);
             for(size_t i = 0;i < 2;++i)
-                reg.I[i] = tipl::resample(reg.I[i],voxel.other_modality_subject.shape(),voxel.other_modality_trans);
+                reg.I[i] = tipl::resample(reg.I[i],reg.Is,voxel.other_modality_trans);
         }
 
+        const auto reg_geo = reg.Is; // full-resolution registration space: DWI, or the added modality
+        const auto reg_trans = reg.IR;
         reg.match_resolution(false);
 
 
@@ -123,11 +127,16 @@ public:
                 new_Its = tipl::shape<3>(bmax.begin());
             }
 
-            reg.to_I_space(native_geo,native_trans);
+            reg.to_I_space(reg_geo,reg_trans);
             reg.to_It_space(new_Its,new_ItR);
-            const auto affine = reg.T();
+            auto affine = reg.T();
             mapping.swap(reg.to2from);
-            // Physical Jacobian fallback for edge voxels: native mm per template mm (matches reg.to2from)
+            if(!voxel.other_modality_template.empty()) // registration space to DWI voxels
+            {
+                affine.accumulate(voxel.other_modality_trans);
+                tipl::par_for(mapping.size(),[&](size_t i){voxel.other_modality_trans(mapping[i]);});
+            }
+            // Physical Jacobian fallback for edge voxels: native mm per template mm (matches mapping)
             for(unsigned int i = 0;i < 3;++i)
                 if(!(native_vs[i] > 0.0f && std::isfinite(native_vs[i]) && reg.Itvs[i] > 0.0f && std::isfinite(reg.Itvs[i])))
                     throw std::runtime_error("invalid voxel size for QSDR Jacobian");
@@ -161,7 +170,7 @@ public:
                     if(I.empty())
                         continue;
                     tipl::image<3> new_other_image(voxel.dim);
-                    bool need_transform = (I.shape() != native_geo);
+                    bool need_transform = (I.shape() != native_geo || voxel.other_image_voxel_size[i] != native_vs);
                     const auto& trans = voxel.other_image_trans[i];
                     tipl::par_for(voxel.dim.size(),[&](size_t index)
                     {
