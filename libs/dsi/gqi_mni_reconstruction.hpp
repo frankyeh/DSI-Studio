@@ -63,6 +63,10 @@ public:
 
         const auto reg_geo = reg.Is; // full-resolution registration space: DWI, or the added modality
         const auto reg_trans = reg.IR;
+        const auto reg_ttrans = reg.ItR;
+        const auto manual_T = voxel.manual_alignment ?
+            tipl::transformation_matrix<float,3>(voxel.qsdr_arg,reg.Its,reg.Itvs,reg.Is,reg.Ivs) :
+            tipl::transformation_matrix<float,3>();
         reg.match_resolution(false);
 
 
@@ -72,7 +76,12 @@ public:
             {
                 if(voxel.manual_alignment)
                 {
-                    tipl::out() << "manual alignment:" << (reg.arg = voxel.qsdr_arg);
+                    // map uncropped full-res manual alignment into the post-match_resolution grid
+                    reg.arg = tipl::transformation_matrix<float,3>(tipl::from_space(reg.ItR).to(reg_ttrans))
+                        .accumulate(manual_T)
+                        .accumulate(tipl::transformation_matrix<float,3>(tipl::from_space(reg_trans).to(reg.IR)))
+                        .to_affine_param(reg.Its,reg.Itvs,reg.Is,reg.Ivs);
+                    tipl::out() << "manual alignment:" << reg.arg;
                     reg.calculate_linear_r();
                 }
                 else

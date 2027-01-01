@@ -963,6 +963,7 @@ void reconstruction_window::on_actionT1W_based_QSDR_triggered()
     if(handle->add_other_image("reg",subject_image.toStdString()))
     {
         handle->voxel.other_modality_template = template_image.toStdString();
+        handle->voxel.manual_alignment = false;
         QMessageBox::information(this,QApplication::applicationName(),"Registration images added");
     }
     else
@@ -1095,29 +1096,56 @@ void match_template_resolution(tipl::image<3>& VG,
 
 void reconstruction_window::on_actionManual_Align_triggered()
 {
-    tipl::image<3> VG,VG2,VF(handle->dwi);
-    tipl::vector<3> VGvs,VFvs(handle->voxel.vs);
+    const bool use_other = !handle->voxel.other_modality_template.empty();
+    tipl::image<3> VG,VG2,VF(use_other ? handle->voxel.other_modality_subject : tipl::image<3>(handle->dwi));
+    tipl::vector<3> VGvs,VFvs(use_other ? handle->voxel.other_modality_vs : handle->voxel.vs);
     tipl::matrix<4,4> VG_T;
     handle->voxel.template_id = ui->primary_template->currentIndex();
     {
         if(!(tipl::io::gz_nifti(qa_template_list[handle->voxel.template_id],std::ios::in) >> VG >> VGvs >> VG_T
              >> [&](const std::string& e){QMessageBox::critical(this,"ERROR",e.c_str());}))
             return;
-        tipl::io::gz_nifti(iso_template_list[handle->voxel.template_id],std::ios::in) >> VG2;
+        if(use_other)
+        {
+            tipl::image<3> other_t;
+            tipl::matrix<4,4> other_T;
+            if(!(tipl::io::gz_nifti(handle->voxel.other_modality_template,std::ios::in) >> other_t >> other_T
+                 >> [&](const std::string& e){QMessageBox::critical(this,"ERROR",e.c_str());}))
+                return;
+            if(other_t.shape() != VG.shape() || other_T != VG_T)
+                other_t = tipl::resample(other_t,VG.shape(),tipl::from_space(VG_T).to(other_T));
+            VG.swap(other_t);
+        }
+        else
+            tipl::io::gz_nifti(iso_template_list[handle->voxel.template_id],std::ios::in) >> VG2;
     }
 
+    const auto full_from_dim = VG.shape();
+    const auto full_from_vs = VGvs;
+    const auto full_to_dim = VF.shape();
+    const auto full_to_vs = VFvs;
     match_template_resolution(VG,VGvs,VF,VFvs);
     std::shared_ptr<manual_alignment> manual(new manual_alignment(this,
-                                                                tipl::reg::template_image_pre(VG),tipl::reg::template_image_pre(VG2),VGvs,
-                                                                tipl::reg::subject_image_pre(VF),tipl::reg::subject_image_pre(VF),VFvs,
+                                                                tipl::reg::template_image_pre(VG),
+                                                                VG2.empty() ? tipl::image<3,unsigned char>() : tipl::reg::template_image_pre(VG2),VGvs,
+                                                                tipl::reg::subject_image_pre(VF),
+                                                                VG2.empty() ? tipl::image<3,unsigned char>() : tipl::reg::subject_image_pre(VF),VFvs,
                                                                 tipl::reg::affine,
                                                                 tipl::reg::cost_type::mutual_info));
     manual->from_T = VG_T;
-    manual->to_T = handle->voxel.trans_to_mni;
+    if(!use_other)
+        manual->to_T = handle->voxel.trans_to_mni;
     manual->on_rerun_clicked();
     if(manual->exec() != QDialog::Accepted)
         return;
-    handle->voxel.qsdr_arg = manual->arg;
+    auto T_full = manual->get_iT();
+    if(!T_full.inverse())
+        return;
+    const float from_scale = VGvs[0]/full_from_vs[0];
+    const float to_scale = VFvs[0]/full_to_vs[0];
+    tipl::multiply_constant(T_full.sr,T_full.sr+9,to_scale/from_scale);
+    tipl::multiply_constant(T_full.shift,T_full.shift+3,to_scale);
+    handle->voxel.qsdr_arg = T_full.to_affine_param(full_from_dim,full_from_vs,full_to_dim,full_to_vs);
     handle->voxel.manual_alignment = true;
 }
 
