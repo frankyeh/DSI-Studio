@@ -1638,12 +1638,16 @@ bool src_data::add_other_image(const std::string& name,const std::filesystem::pa
 
     bool has_registered = false;
     for(unsigned int index = 0;index < voxel.other_image.size();++index)
-        if(ref.shape() == voxel.other_image[index].shape())
+        if(ref.shape() == voxel.other_image[index].shape() && vs == voxel.other_image_voxel_size[index])
         {
-            trans = voxel.other_image_trans[index];
-            has_registered = true;
+            trans = voxel.other_image_trans[index]; // stored as DWI -> other_image
+            if(trans.inverse())
+            {
+                has_registered = true;
+                break;
+            }
         }
-    if(!has_registered && ref.shape() != voxel.dim)
+    if(!has_registered && (ref.shape() != voxel.dim || vs != voxel.vs))
     {
         tipl::out() << " and register image with DWI." << std::endl;
         trans = tipl::reg::linear<tipl::out>(
@@ -1664,9 +1668,10 @@ bool src_data::add_other_image(const std::string& name,const std::filesystem::pa
     }
     else
     {
+        if(!trans.inverse())
+            return error_msg = "failed to invert registration transform for " + name,false;
         voxel.other_image.push_back(std::move(ref));
         voxel.other_image_name.push_back(name);
-        trans.inverse();
         voxel.other_image_trans.push_back(trans);
         voxel.other_image_voxel_size.push_back(vs);
     }
