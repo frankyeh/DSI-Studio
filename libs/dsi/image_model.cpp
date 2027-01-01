@@ -4680,7 +4680,13 @@ bool src_data::save_fib(void)
                 mat_writer.write<tipl::io::masked_sloped>(voxel.other_image_name[index],
                                                           voxel.other_image[index],voxel.dim.plane_size());
     }
-    mat_writer.write("report",voxel.report + voxel.recon_report.str());
+    auto report = voxel.report + voxel.recon_report.str();
+    if(!voxel.recon_report.str().empty() || !voxel.step_report.str().empty())
+    {
+        extern const char* build_date;
+        report += std::string(" The data were reconstructed by DSI Studio version dated ") + build_date + ".";
+    }
+    mat_writer.write("report",report);
     mat_writer.write("steps",voxel.steps + voxel.step_report.str() + "recon\n");
     mat_writer.write("intro",voxel.intro);
     mat_writer.close();

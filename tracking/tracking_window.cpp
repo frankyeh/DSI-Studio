@@ -848,7 +848,7 @@ tracking_window::~tracking_window()
 extern std::string dsi_studio_citation;
 QString check_citation(QString str)
 {
-    if(!str.contains("DSI Studio"))
+    if(!str.contains("The analysis was conducted using DSI Studio"))
         str += (" The analysis was conducted using " + dsi_studio_citation + ".").c_str();
     return str;
 }
