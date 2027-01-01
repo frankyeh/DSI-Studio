@@ -2,7 +2,6 @@
 #define FIB_DATA_HPP
 #include <atomic>
 #include <fstream>
-#include <future>
 #include <sstream>
 #include <string>
 #include "connectometry_db.hpp"
@@ -221,7 +220,6 @@ public:
     bool is_histology = true;
     bool is_mni = false;
     bool is_be = false;
-    std::shared_future<size_t> template_future;
     size_t matched_template_id = 0;
     bool trackable = true;
     float default_template_vs(void) const
@@ -314,7 +312,6 @@ public:
     void recognize_report(std::shared_ptr<TractModel>& trk,std::string& report);
 public:
     void match_template(void);
-    void apply_matched_template(void);
     void set_tractography_atlas(const std::filesystem::path& atlas_file_name);
     void set_template_id(size_t new_id);
     bool load_template(void);

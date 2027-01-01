@@ -75,7 +75,6 @@ void CreateDBDialog::update_list(void)
                 raise(); // for Mac
                 return;
             }
-            fib.apply_matched_template();
             template_reso = fib.vs[0];
             template_id = fib.template_id;
         }

@@ -12,10 +12,8 @@
 #include "fib_data.hpp"
 #include "dwi_header.hpp"
 #include "tracking/region/Regions.h"
-#include "cmd/img.hpp"
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <charconv>
 #include <numeric>
 
@@ -4343,6 +4341,7 @@ void save_idx(const std::filesystem::path& file_name,std::shared_ptr<tipl::io::g
         in->save_index(idx_name);
     }
 }
+size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs);
 bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_files,bool sort_btable)
 {
     if(dwi_files.empty())
@@ -4387,15 +4386,6 @@ bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_file
         src_dwi_data[i].swap(dwi_files[i]->image);
     }
 
-    std::future<size_t> detect_future;
-    if(!src_bvalues.empty())
-    {
-        const size_t b0_idx = size_t(std::distance(src_bvalues.begin(),std::min_element(src_bvalues.begin(),src_bvalues.end())));
-        image_info::cube_features feat;
-        if(image_info::prepare_cube_32(src_dwi_data[b0_idx],voxel.vs,feat))
-            detect_future = std::async(std::launch::async,[feat = std::move(feat)]{return image_info::detect_species_cube(feat);});
-    }
-
     voxel.report = dwi_files.front()->report + get_report(!dwi_files.front()->report.empty());
     update_dwi_sum();
     if(dwi_files.front()->mask.empty())
@@ -4405,7 +4395,7 @@ bool src_data::load_from_file(std::vector<std::shared_ptr<DwiHeader> >& dwi_file
         voxel.mask = dwi_files.front()->mask;
         apply_mask = true;
     }
-    voxel.template_id = detect_future.valid() ? detect_future.get() : 0;
+    voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
     is_human_data = (voxel.template_id == 0);
     dwi_files.clear();
     return true;
@@ -4555,8 +4545,6 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
 
         tipl::progress p2("reading data");
         src_dwi_data.resize(src_bvalues.size());
-        const size_t b0_idx = src_bvalues.empty() ? 0 : size_t(std::distance(src_bvalues.begin(),std::min_element(src_bvalues.begin(),src_bvalues.end())));
-        std::future<std::pair<size_t,image_info_result> > detect_future;
         for(size_t index = 0;p2(index,src_dwi_data.size());++index)
         {
             std::string image_name = "image"+std::to_string(index);
@@ -4565,20 +4553,6 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
                 return error_msg = "cannot read image matrix: " + std::to_string(index),false;
             mat_reader[image_name].data_buf = std::vector<unsigned char>();
             mat_reader[image_name].converted_data_buf = std::vector<unsigned char>();
-            if(index == b0_idx)
-            {
-                image_info::cube_features feat;
-                if(image_info::prepare_cube_32(src_dwi_data[b0_idx],voxel.vs,feat))
-                {
-                    const auto mode = (!tipl::contains("\n"+voxel.steps,"\nflip_") && !tipl::contains("\n"+voxel.steps,"\nswap_")) ?
-                                      image_info::animal_24 : image_info::fast_8;
-                    detect_future = std::async(std::launch::async,[feat = std::move(feat),mode]
-                    {
-                        image_info_result info;
-                        return std::make_pair(image_info::detect_species_cube(feat,mode == image_info::animal_24 ? &info : nullptr,mode),info);
-                    });
-                }
-            }
         }
 
         if(prog.aborted())
@@ -4587,26 +4561,8 @@ bool src_data::load_from_file(const std::filesystem::path& dwi_file_name)
         update_dwi_sum();
         if(voxel.mask.empty())
             update_mask();
-        // .sz only: auto flip/swap animal scans unless steps already contain orientation ops
-        image_info_result info;
-        if(detect_future.valid())
-            std::tie(voxel.template_id,info) = detect_future.get();
-        else
-            voxel.template_id = 0;
+        voxel.template_id = match_volume(tipl::make_image(voxel.mask.data(),voxel.mask.shape()),voxel.vs);
         is_human_data = (voxel.template_id == 0);
-        if(info.auto_apply &&
-           voxel.template_id < template_name_list.size() &&
-           !tipl::begins_with(template_name_list[voxel.template_id],"human"))
-        {
-            const auto ops = image_info::orientation_cmd(info.rot_idx);
-            if(!ops.empty())
-            {
-                tipl::out() << "auto reorient animal src (" << template_name_list[voxel.template_id] << "): " << ops;
-                for(const auto& op : tipl::split(ops,'+'))
-                    command({op});
-                tipl::io::initial_nifti_srow(voxel.trans_to_mni,voxel.dim,voxel.vs);
-            }
-        }
     }
     return true;
     }();

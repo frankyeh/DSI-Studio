@@ -1209,24 +1209,12 @@ void fib_data::remove_slice(size_t index)
     slices.erase(slices.begin()+index);
 }
 
+size_t match_volume(tipl::const_pointer_image<3,unsigned char> mask,tipl::vector<3> vs);
 void fib_data::match_template(void)
 {
-    set_template_id(0);
-    is_human_data = true;
-    image_info::cube_features feat;
-    if(!slices.empty() && image_info::prepare_cube_32(get_iso(),vs,feat))
-        template_future = std::async(std::launch::async,[feat = std::move(feat)]{return image_info::detect_species_cube(feat);}).share();
-}
-void fib_data::apply_matched_template(void)
-{
-    if(!template_future.valid())
-        return;
-    size_t id = template_future.get();
-    template_future = {};
-    is_human_data = (id == 0);
-    if(id != 0 && template_id == 0 && !mapping_running && s2t.empty())
-        set_template_id(id);
-    tipl::out() << "matched template: " << template_name_list[id];
+    set_template_id(match_volume(mask,vs));
+    is_human_data = (template_id == 0);
+    tipl::out() << "matched template: " << template_name_list[template_id];
 }
 
 size_t fib_data::get_name_index(const std::string& index_name) const

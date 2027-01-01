@@ -294,7 +294,6 @@ std::shared_ptr<fib_data> cmd_load_fib(tipl::program_option<tipl::out>& po)
         return std::shared_ptr<fib_data>();
     if(!tipl::contains(handle->report,"bias field") && po.get("bias_field_correction",1))
         handle->correct_bias_field();
-    handle->apply_matched_template();
     return handle;
 }
 
@@ -579,7 +578,6 @@ void setup_trk_param(std::shared_ptr<fib_data> handle,ThreadData& tracking_threa
 extern std::vector<std::string> template_name_list;
 void set_template(std::shared_ptr<fib_data> handle,tipl::program_option<tipl::out>& po)
 {
-    handle->apply_matched_template();
     if(po.has("template") || handle->tractography_atlas_file_name.empty())
         handle->set_template_id(
             po.get("template",template_name_list,size_t(0)));
