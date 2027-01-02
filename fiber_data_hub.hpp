@@ -16,10 +16,16 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <algorithm>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 #include "TIPL/tipl.hpp"
@@ -223,6 +229,27 @@ class FiberDataHub : public QMainWindow
         QString label,note;
         int order = 9999;
     };
+    struct catalog_entry
+    {
+        QString tag,title,note;
+        size_t subj_n = 0;
+        QJsonArray assets;
+    };
+    struct catalog_input
+    {
+        QString key,err;
+        uint64_t gen = 0;
+        QByteArray raw_json;
+        QJsonArray list;
+    };
+    struct parsed_catalog
+    {
+        QString key,date,err;
+        uint64_t gen = 0;
+        bool has_data = false,auto_load_if_missing = false;
+        QJsonArray tags;
+        std::vector<catalog_entry> entries;
+    };
     std::vector<hub_source_info> hub_sources;
     std::map<QString,account_meta_info> account_meta;
     std::vector<QString> repo_list; // repo ids in sources.json order
@@ -232,9 +259,16 @@ class FiberDataHub : public QMainWindow
     int github_api_rate_limit = 60;
     QString cur_repo,cur_tag,welcome_md,pending_fdh_uri;
     bool fetch_github = false,fdh_uri_busy = false,filter_active = false;
-    std::set<QString> saved_expanded_repos;
+    std::set<QString> saved_expanded_repos,loading_keys;
+    std::map<QString,uint64_t> catalog_gen;
     std::map<QString,QString> notes,dates,readmes;
     std::map<QString,QJsonArray> tags,assets;
+    std::map<QString,std::vector<catalog_entry> > catalog_entries;
+    std::mutex worker_mtx;
+    std::condition_variable worker_cv;
+    std::deque<std::pair<QString,std::function<void(void)> > > worker_jobs;
+    bool worker_stop = false;
+    std::thread worker_thread;
     bool initialize(void);
     const hub_source_info& current_source(void) const;
     QString github_api_base(void) const;
@@ -247,6 +281,10 @@ class FiberDataHub : public QMainWindow
     QTreeWidgetItem* ensure_account_item(const QString& account);
     void add_repo_item(const QString& repo_id,const QString& raw_label,int order);
     void refresh_account_headers(void);
+    static std::vector<catalog_entry> aggregate_tags(const QJsonArray& tag_list,const QString& src_id,const QString& src_type,bool is_restricted);
+    void enqueue_worker(const QString& key,std::function<void(void)> fn,bool high_priority);
+    void render_repo_children(const QString& repo,const QString& key);
+    void apply_parsed_catalog(parsed_catalog&& res);
     void populate_repo_children(const QString& repo,bool auto_load_if_missing);
     void reload_repo(const QString& repo);
     void select_repo_item(const QString& repo);
@@ -257,8 +295,8 @@ class FiberDataHub : public QMainWindow
     void apply_tree_filter(const QString& text);
     void get_first(QStringList urls,std::function<void(QByteArray,QString)> done,std::function<bool(const QByteArray&)> accept);
     void show_node_readme(const QString& id,const QString& fallback);
-    void finish_catalog(const QString& key,const QJsonArray& list,const QString& date,const QString& err);
-    void loadTags(QUrl,QString,bool,QJsonArray,int);
+    void finish_catalog(catalog_input&& in);
+    void loadTags(QUrl,QString,uint64_t,QJsonArray,int);
     void loadFiles(void);
     void update_rate_limit(QSharedPointer<QNetworkReply>);
 
