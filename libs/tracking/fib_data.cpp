@@ -592,7 +592,6 @@ bool fib_data::load_from_file(const std::filesystem::path& file_name)
 
     return true;
 }
-bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
 bool fib_data::correct_bias_field(void)
 {
     if(tipl::contains(report,"bias field"))
@@ -603,7 +602,7 @@ bool fib_data::correct_bias_field(void)
         return false;
     tipl::progress prog("correct bias field");
     tipl::image<3> bias_field;
-    if(!estimate_bias_field(tipl::make_image(iso_ptr,dim),bias_field,vs) || prog.aborted())
+    if(!tipl::filter::estimate_bias_field(tipl::make_image(iso_ptr,dim),bias_field,vs) || prog.aborted())
         return false;
     tipl::par_for(bias_field.size(),[&](size_t i){bias_field[i] = std::exp(-bias_field[i]);});
 

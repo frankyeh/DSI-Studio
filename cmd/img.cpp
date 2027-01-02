@@ -690,7 +690,6 @@ size_t image_info::detect_species_cube(const cube_features& feat,image_info_resu
     return 0;
 }
 #endif // __CUDACC__
-bool estimate_bias_field(const tipl::image<3>& I,tipl::image<3>& log_bias_field,const tipl::vector<3>& vs);
 bool variant_image::command(std::string cmd,std::string param1)
 {
     bool result = true;
@@ -705,7 +704,7 @@ bool variant_image::command(std::string cmd,std::string param1)
             if(dim4 > 1)
                 return error_msg = "bias field correction does not support 4D images",result = false,void();
             tipl::image<3> bias_field;
-            if(!estimate_bias_field(tipl::image<3>(I),bias_field,vs))
+            if(!tipl::filter::estimate_bias_field(I,bias_field,vs))
                 return error_msg = "failed to estimate bias field",result = false,void();
             using pixel_t = typename std::decay_t<decltype(I)>::value_type;
             tipl::par_for(I.size(),[&](size_t idx)
@@ -763,7 +762,7 @@ bool variant_image::command(std::string cmd,std::string param1)
                 brain[idx] = fg_prob[idx] > 0.5f ? I_pos[idx] : 0.0f;
             });
             tipl::image<3> bias_field;
-            if(!estimate_bias_field(brain,bias_field,vs))
+            if(!tipl::filter::estimate_bias_field(brain,bias_field,vs))
                 return error_msg = "failed to estimate bias field",result = false,void();
             tipl::par_for(n_vox,[&](size_t idx)
             {
@@ -771,14 +770,6 @@ bool variant_image::command(std::string cmd,std::string param1)
             });
 
             // 3) 99.5th-percentile reference for brain and optional scalp residual
-            auto percentile_995 = [](std::vector<float>& vals) -> double
-            {
-                if(vals.empty())
-                    return 0.0;
-                auto pos = vals.begin()+std::min<size_t>(size_t(double(vals.size())*0.995),vals.size()-1);
-                std::nth_element(vals.begin(),pos,vals.end());
-                return double(*pos);
-            };
             std::vector<float> brain_vals,scalp_vals;
             brain_vals.reserve(n_vox/4);
             if(scalp_scale > 0.0)
@@ -798,12 +789,12 @@ bool variant_image::command(std::string cmd,std::string param1)
                         scalp_vals.push_back(s);
                 }
             }
-            const double b_p995 = percentile_995(brain_vals);
+            const double b_p995 = tipl::percentile(brain_vals.begin(),brain_vals.end(),99.5);
             if(b_p995 <= 0.0)
                 return error_msg = "empty brain mask",result = false,void();
             const double b_gain = 255.0/b_p995;
 
-            const double s_p995 = scalp_scale > 0.0 ? percentile_995(scalp_vals) : 0.0;
+            const double s_p995 = scalp_scale > 0.0 ? tipl::percentile(scalp_vals.begin(),scalp_vals.end(),99.5) : 0.0;
             const double s_ref = s_p995 > 0.0 ? std::max(s_p995,scalp_scale*b_p995) : 0.0;
             const double s_gain = s_ref > 0.0 ? scalp_scale*255.0/s_ref : 0.0;
 
@@ -1497,6 +1488,835 @@ int img(tipl::program_option<tipl::out>& po)
                     }
                     tipl::out() << "auto_reorient=" << (do_apply ? "applied(" : "flagged(") << (ops.empty() ? "identity" : ops) << ")";
                 }
+                continue;
+            }
+            struct t1w_pve_fit
+            {
+                tipl::image<3,float,tipl::buffer_container> brain;
+                tipl::image<3,unsigned char> mask;
+                std::array<double,3> mu = {0.0,0.0,0.0};
+                double sigma = 0.0;
+                double v_mm3 = 1.0;
+                bool ok = false;
+            };
+            auto extract_t1w_brain = [&](variant_image& src) -> tipl::image<3,float,tipl::buffer_container>
+            {
+                tipl::image<3,float,tipl::buffer_container> vb;
+                size_t n_pos = 0;
+                src.apply([&](const auto& I)
+                {
+                    vb.resize(I.shape());
+                    for(size_t i = 0;i < I.size();++i)
+                    {
+                        const float fv = float(I[i]);
+                        if(std::isfinite(fv) && fv > 0.0f)
+                        {
+                            vb[i] = fv;
+                            ++n_pos;
+                        }
+                        else
+                            vb[i] = 0.0f;
+                    }
+                });
+                if(vb.empty())
+                    return vb;
+                const double v_mm3 = (src.vs[0] > 0.0f && src.vs[1] > 0.0f && src.vs[2] > 0.0f) ?
+                    double(src.vs[0])*double(src.vs[1])*double(src.vs[2]) : 1.0;
+                if(!tipl::has_mask(vb) || double(n_pos)*v_mm3 > 2200000.0)
+                {
+                    variant_image bbc(src);
+                    if(bbc.command("brain_bias_correction",po.get("model","human_tissue_T1w")+"\n0"))
+                        bbc.apply([&](const auto& I){vb = I;});
+                    else
+                    {
+                        tipl::warning() << "brain_bias_correction fallback: " << bbc.error_msg;
+                        if(!tipl::has_mask(vb))
+                        {
+                            tipl::image<3,unsigned char> fg;
+                            tipl::threshold(vb,fg,0.5f*tipl::segmentation::otsu_threshold(vb));
+                            tipl::morphology::defragment(fg);
+                            tipl::preserve(vb,fg);
+                        }
+                    }
+                }
+                return vb;
+            };
+            auto fit_t1w_pve = [&](variant_image& src) -> t1w_pve_fit
+            {
+                t1w_pve_fit fit;
+                fit.v_mm3 = (src.vs[0] > 0.0f && src.vs[1] > 0.0f && src.vs[2] > 0.0f) ?
+                    double(src.vs[0])*double(src.vs[1])*double(src.vs[2]) : 1.0;
+                fit.brain = extract_t1w_brain(src);
+                if(fit.brain.empty())
+                    return fit;
+                tipl::threshold(fit.brain,fit.mask,1.0e-3f,1,0);
+                const size_t n_bm = size_t(tipl::sum(fit.mask));
+                if(double(n_bm)*fit.v_mm3 < 4000.0)
+                    return fit;
+                const auto sp = fit.mask.shape();
+                const int w = int(sp.width()),h = int(sp.height()),d = int(sp.depth());
+                const ptrdiff_t wh = ptrdiff_t(w)*ptrdiff_t(h);
+                const double vx = (src.vs[0] > 0.0f && std::isfinite(src.vs[0])) ? double(src.vs[0]) : 1.0;
+                const double vy = (src.vs[1] > 0.0f && std::isfinite(src.vs[1])) ? double(src.vs[1]) : 1.0;
+                const double vz = (src.vs[2] > 0.0f && std::isfinite(src.vs[2])) ? double(src.vs[2]) : 1.0;
+                constexpr double r_mm = 2.0,r2_mm = r_mm*r_mm+1.0e-9;
+                int rx = int(r_mm/vx),ry = int(r_mm/vy),rz = int(r_mm/vz);
+                rx = rx > 16 ? 16 : rx;
+                ry = ry > 16 ? 16 : ry;
+                rz = rz > 16 ? 16 : rz;
+                tipl::image<3,unsigned char> e2(fit.mask);
+                if(rx > 0 || ry > 0 || rz > 0)
+                {
+                    struct span_t{int dz,dy,dx;ptrdiff_t off;};
+                    std::vector<span_t> span;
+                    for(int dz = -rz;dz <= rz;++dz)
+                        for(int dy = -ry;dy <= ry;++dy)
+                        {
+                            const double rem = r2_mm-(double(dz)*vz)*(double(dz)*vz)-(double(dy)*vy)*(double(dy)*vy);
+                            if(rem >= 0.0)
+                            {
+                                int dx = int(std::sqrt(rem)/vx);
+                                if(dx > rx) dx = rx;
+                                span.push_back({dz,dy,dx,ptrdiff_t(dz)*wh+ptrdiff_t(dy)*ptrdiff_t(w)});
+                            }
+                        }
+                    tipl::par_for(sp,[&](const tipl::pixel_index<3>& p)
+                    {
+                        const size_t pos = p.index();
+                        if(!fit.mask[pos])
+                            return;
+                        const int x = p[0],y = p[1],z = p[2];
+                        for(const auto& s : span)
+                        {
+                            const int zz = z+s.dz,yy = y+s.dy;
+                            if(zz < 0 || zz >= d || yy < 0 || yy >= h || x-s.dx < 0 || x+s.dx >= w)
+                            {
+                                e2[pos] = 0;
+                                break;
+                            }
+                            const auto* row = fit.mask.data()+ptrdiff_t(pos)+s.off;
+                            if(std::find(row-s.dx,row+s.dx+1,uint8_t(0)) != row+s.dx+1)
+                            {
+                                e2[pos] = 0;
+                                break;
+                            }
+                        }
+                    });
+                }
+                std::vector<float> vals;
+                vals.reserve(n_bm);
+                for(size_t i = 0;i < fit.brain.size();++i)
+                    if(e2[i])
+                        vals.push_back(fit.brain[i]);
+                if(vals.size() < 2000)
+                {
+                    vals.clear();
+                    for(size_t i = 0;i < fit.brain.size();++i)
+                        if(fit.mask[i])
+                            vals.push_back(fit.brain[i]);
+                }
+                const bool em_ok = tipl::ml::pve_gmm_1d(vals.begin(),vals.end(),fit.mu,fit.sigma);
+                fit.ok = em_ok && fit.mu[0] >= 0.0 && fit.mu[0] < fit.mu[1] && fit.mu[1] < fit.mu[2] && (fit.mu[2]-fit.mu[1]) > 1.0e-4;
+                return fit;
+            };
+            if(cmd == "contrast_norm" || cmd == "match_contrast")
+            {
+                if(var_image.dim4 > 1)
+                    return tipl::error() << cmd << " does not support 4D images",1;
+                if(var_image.is_label)
+                    return tipl::error() << cmd << " requires a scalar intensity volume, not a label image",1;
+
+                double dst_gm = 70.0,dst_wm = 100.0;
+                if(cmd == "match_contrast")
+                {
+                    if(param.empty() || !std::filesystem::is_regular_file(param))
+                        return tipl::error() << "match_contrast requires an existing reference T1w file",1;
+                    variant_image ref_img;
+                    if(!ref_img.load_from_file(param) || ref_img.dim4 > 1 || ref_img.is_label)
+                        return tipl::error() << "match_contrast failed to load a valid 3D scalar reference image: " << param,1;
+                    const auto ref_fit = fit_t1w_pve(ref_img);
+                    if(!ref_fit.ok || !(ref_fit.mu[1] > 0.0))
+                        return tipl::error() << "match_contrast failed to resolve CSF/GM/WM hierarchy on reference image",1;
+                    dst_gm = ref_fit.mu[1];
+                    dst_wm = ref_fit.mu[2];
+                }
+                else if(!param.empty())
+                {
+                    auto parts = tipl::split(param,',');
+                    try
+                    {
+                        if(parts.size() == 1)
+                        {
+                            const double r = std::stod(parts[0]);
+                            if(!(r > 0.0 && r < 1.0) || !std::isfinite(r))
+                                throw std::invalid_argument("ratio");
+                            dst_gm = 100.0*r;
+                            dst_wm = 100.0;
+                        }
+                        else if(parts.size() == 2)
+                        {
+                            dst_gm = std::stod(parts[0]);
+                            dst_wm = std::stod(parts[1]);
+                        }
+                        else
+                            throw std::invalid_argument("arity");
+                    }
+                    catch(...)
+                    {
+                        return tipl::error() << "invalid contrast_norm target (use gm,wm with 0 < gm < wm, or gm/wm ratio in (0,1))",1;
+                    }
+                    if(!std::isfinite(dst_gm) || !std::isfinite(dst_wm) || !(dst_gm > 0.0 && dst_gm < dst_wm))
+                        return tipl::error() << "invalid contrast_norm target (require 0 < gm < wm)",1;
+                }
+
+                auto src_fit = fit_t1w_pve(var_image);
+                if(!src_fit.ok || !(src_fit.mu[1] > 0.0))
+                    return tipl::error() << cmd << " failed to resolve T1w CSF/GM/WM hierarchy",1;
+                const double denom = std::log(src_fit.mu[1]/src_fit.mu[2]);
+                if(!(denom < -1.0e-6) || !std::isfinite(denom))
+                    return tipl::error() << cmd << " degenerate GM/WM ratio",1;
+                const double gamma = std::log(dst_gm/dst_wm)/denom;
+                if(!std::isfinite(gamma) || !(gamma > 0.0))
+                    return tipl::error() << cmd << " invalid gamma exponent",1;
+
+                tipl::gamma_contrast(src_fit.brain,src_fit.mu[2],gamma,dst_wm);
+                for(size_t i = 0;i < src_fit.brain.size();++i)
+                    if(!src_fit.mask[i])
+                        src_fit.brain[i] = 0.0f;
+
+                var_image.I_int8.clear();
+                var_image.I_int16.clear();
+                var_image.I_int32.clear();
+                var_image.I_float32.swap(src_fit.brain);
+                var_image.pixel_type = variant_image::float32;
+                var_image.shape = var_image.I_float32.shape();
+                var_image.is_label = false;
+
+                std::ostringstream os;
+                os << std::fixed << std::setprecision(4)
+                   << cmd << ": mu_c=" << src_fit.mu[0] << " mu_g=" << src_fit.mu[1] << " mu_w=" << src_fit.mu[2]
+                   << " gamma=" << gamma << " -> gm=" << dst_gm << " wm=" << dst_wm;
+                tipl::out() << os.str();
+                continue;
+            }
+            if(cmd == "tissue_pve")
+            {
+                if(var_image.dim4 > 1)
+                    return tipl::error() << "tissue_pve does not support 4D images",1;
+                if(var_image.is_label)
+                    return tipl::error() << "tissue_pve requires a scalar intensity volume, not a label image",1;
+
+                const auto fit = fit_t1w_pve(var_image);
+                if(!fit.ok)
+                    return tipl::error() << "tissue_pve failed to resolve T1w CSF/GM/WM hierarchy",1;
+
+                const auto sp = fit.brain.shape();
+                const size_t nv = sp.size();
+                const double mc = fit.mu[0],mg = fit.mu[1],mw = fit.mu[2];
+                const double inv_cg = 1.0/(mg-mc),inv_gw = 1.0/(mw-mg);
+                const bool save_4d = po.has("output");
+                tipl::image<3,float,tipl::buffer_container> pve4d;
+                if(save_4d)
+                    pve4d.resize(tipl::shape<3>(sp[0],sp[1],sp[2]*3));
+
+                double sum_c = 0.0,sum_g = 0.0,sum_w = 0.0;
+                for(size_t i = 0;i < nv;++i)
+                {
+                    if(!fit.mask[i])
+                        continue;
+                    const double v = double(fit.brain[i]);
+                    double fc = 0.0,fg = 0.0,fw = 0.0;
+                    if(v <= mc)
+                        fc = 1.0;
+                    else if(v <= mg)
+                    {
+                        const double t = (v-mc)*inv_cg;
+                        fc = 1.0-t;
+                        fg = t;
+                    }
+                    else if(v < mw)
+                    {
+                        const double t = (v-mg)*inv_gw;
+                        fg = 1.0-t;
+                        fw = t;
+                    }
+                    else
+                        fw = 1.0;
+                    sum_c += fc;
+                    sum_g += fg;
+                    sum_w += fw;
+                    if(save_4d)
+                    {
+                        pve4d[i] = float(fc);
+                        pve4d[i+nv] = float(fg);
+                        pve4d[i+2*nv] = float(fw);
+                    }
+                }
+                const double cc_scale = fit.v_mm3*1.0e-3;
+                const double csf_cc = sum_c*cc_scale,gm_cc = sum_g*cc_scale,wm_cc = sum_w*cc_scale,brain_cc = csf_cc+gm_cc+wm_cc;
+                std::ostringstream os;
+                os << std::fixed << std::setprecision(4);
+                if(param == "json")
+                    os << "{\"csf_cc\":" << csf_cc
+                       << ",\"gm_cc\":" << gm_cc
+                       << ",\"wm_cc\":" << wm_cc
+                       << ",\"brain_cc\":" << brain_cc
+                       << ",\"mu_c\":" << mc
+                       << ",\"mu_g\":" << mg
+                       << ",\"mu_w\":" << mw
+                       << ",\"sig_tied\":" << fit.sigma << "}";
+                else
+                    os << "tissue_pve_csf_cc=" << csf_cc << "\n"
+                       << "tissue_pve_gm_cc=" << gm_cc << "\n"
+                       << "tissue_pve_wm_cc=" << wm_cc << "\n"
+                       << "tissue_pve_brain_cc=" << brain_cc << "\n"
+                       << "tissue_pve_mu_c=" << mc << "\n"
+                       << "tissue_pve_mu_g=" << mg << "\n"
+                       << "tissue_pve_mu_w=" << mw << "\n"
+                       << "tissue_pve_sig_tied=" << fit.sigma;
+                tipl::out() << os.str();
+
+                if(save_4d)
+                {
+                    var_image.I_int8.clear();
+                    var_image.I_int16.clear();
+                    var_image.I_int32.clear();
+                    var_image.I_float32.swap(pve4d);
+                    var_image.pixel_type = variant_image::float32;
+                    var_image.is_label = false;
+                    var_image.dim4 = 3;
+                    var_image.shape = var_image.I_float32.shape();
+                    dim4 = tipl::shape<4>(sp[0],sp[1],sp[2],3);
+                }
+                continue;
+            }
+            if(cmd == "motion_qc")
+            {
+                if(var_image.dim4 > 1)
+                    return tipl::error() << "motion_qc does not support 4D images",1;
+                if(var_image.is_label)
+                    return tipl::error() << "motion_qc requires a scalar intensity volume, not a label image",1;
+
+                auto vb_raw = extract_t1w_brain(var_image);
+                if(vb_raw.empty())
+                    return tipl::error() << "empty image",1;
+                if(var_image.vs[0] > 0.0f && var_image.vs[1] > 0.0f && var_image.vs[2] > 0.0f &&
+                   (std::fabs(var_image.vs[0]-1.0f) > 0.05f ||
+                    std::fabs(var_image.vs[1]-1.0f) > 0.05f ||
+                    std::fabs(var_image.vs[2]-1.0f) > 0.05f))
+                {
+                    tipl::image<3,float,tipl::buffer_container> vb_1mm;
+                    tipl::scale(vb_raw,vb_1mm,var_image.vs);
+                    vb_raw.swap(vb_1mm);
+                }
+
+                // Calibration provenance (83-cohort T1w motion-stripe audit, post-contrast GM=70 / WM=100 units):
+                // - pop_med_u_ring=0.3604, pop_med_u_fft=0.3599: cohort median support-weighted branch baseline;
+                // - stripe_cutoff=4.94: frozen fold-over-median exclusion threshold (pre-stripped <=2.2 L inputs stay pure-TIPL; full-head auto-runs brain_bias_correction);
+                // - post-contrast tissue gates: CSF guard s1<58, soft WM ramps r35=(s35-74)/12 & r60=(s60-76)/10,
+                //   deep pure-WM mask s35 & s60 >= 89 (fallback 87 if <1800 voxels), support saturation max(0.22*n_core_hull,800) WM voxels / max(n_core_hull/1850,10) FFT blocks.
+                // Note: valid requires >=1 evaluated branch (n_fft_blocks >= 4 || n_wm_voxels >= 100); check both counts if dual-branch coverage is required.
+                constexpr int fft_n = 32,win_mm = 20,step_mm = 8;
+                constexpr float pop_med_u_ring = 0.3604f,pop_med_u_fft = 0.3599f,stripe_cutoff = 4.94f;
+                tipl::vector<3,int> bmin,bmax;
+                if(!tipl::bounding_box(vb_raw,bmin,bmax,1.0e-3f,4))
+                    return tipl::error() << "motion_qc found no foreground voxels",1;
+                tipl::image<3> vb;
+                tipl::crop(vb_raw,vb,bmin,bmax);
+                vb_raw.clear();
+
+                const auto sp = vb.shape();
+                if(sp.width() <= win_mm || sp.height() <= win_mm || sp.depth() <= win_mm)
+                    return tipl::error() << "motion_qc requires brain FOV > 20 mm on all axes",1;
+
+                tipl::image<3,unsigned char> bm;
+                tipl::image<3> bm_f;
+                tipl::threshold(vb,bm,1.0e-3f,1,0);
+                tipl::threshold(vb,bm_f,1.0e-3f,1.0f,0.0f);
+                const size_t n_bm = size_t(tipl::sum(bm));
+                if(n_bm < 4000)
+                    return tipl::error() << "motion_qc found insufficient brain volume",1;
+
+                // 1) 1D-histogram 5-class Pure-T1w PVE5_Tied EM on 2 mm eroded interior
+                tipl::image<3,unsigned char> e2_b(bm);
+                tipl::morphology::morphology_by_radius<false>(e2_b,2);
+                std::vector<float> vals_e2;
+                vals_e2.reserve(n_bm);
+                for(size_t i = 0;i < sp.size();++i)
+                    if(e2_b[i])
+                        vals_e2.push_back(vb[i]);
+                if(vals_e2.size() < 2000)
+                {
+                    e2_b = bm;
+                    vals_e2.clear();
+                    for(size_t i = 0;i < sp.size();++i)
+                        if(bm[i])
+                            vals_e2.push_back(vb[i]);
+                }
+
+                std::array<double,3> mu_em = {0.0,0.0,0.0};
+                double sig_em = 1.0;
+                const bool em_ok = tipl::ml::pve_gmm_1d(vals_e2.begin(),vals_e2.end(),mu_em,sig_em);
+                const float mu_c = float(mu_em[0]),mu_g = float(mu_em[1]),mu_w = float(mu_em[2]),sig_tied = float(sig_em);
+                const float dw = mu_w-mu_g;
+                const bool hierarchy_ok = em_ok && mu_c >= 0.0f && mu_c < mu_g && mu_g < mu_w && dw > 1.0e-4f;
+                const float cnr_pve = dw/(sig_tied > 1.0e-5f ? sig_tied : 1.0e-5f);
+                float edge_to_wm_grad = 1.0f;
+                int n_core_hull = 0,n_wm_voxels = 0,n_fft_blocks = 0;
+                float f_wm = 0.0f,f_blk = 0.0f,alt4_p95_pct = 0.0f,rpk80_top25 = 0.0f;
+                float fold_ring = 0.0f,fold_fft = 0.0f,motion_stripe_score = 0.0f;
+                auto emit_qc = [&](void)
+                {
+                    const bool valid = hierarchy_ok && n_core_hull >= 1000 && (n_fft_blocks >= 4 || n_wm_voxels >= 100);
+                    const bool has_motion_stripe = valid && motion_stripe_score >= stripe_cutoff;
+                    std::ostringstream os;
+                    os << std::fixed << std::setprecision(4);
+                    if(param == "json")
+                        os << "{\"valid\":" << (valid ? "true" : "false")
+                           << ",\"hierarchy_ok\":" << (hierarchy_ok ? "true" : "false")
+                           << ",\"has_motion_stripe\":" << (has_motion_stripe ? "true" : "false")
+                           << ",\"motion_stripe_score\":" << motion_stripe_score
+                           << ",\"fold_ring\":" << fold_ring
+                           << ",\"fold_fft\":" << fold_fft
+                           << ",\"alt4_p95_pct\":" << alt4_p95_pct
+                           << ",\"rpk80_top25\":" << rpk80_top25
+                           << ",\"edge_to_wm_grad\":" << edge_to_wm_grad
+                           << ",\"cnr_pve\":" << cnr_pve
+                           << ",\"mu_c\":" << mu_c
+                           << ",\"mu_g\":" << mu_g
+                           << ",\"mu_w\":" << mu_w
+                           << ",\"sig_tied\":" << sig_tied
+                           << ",\"n_core_hull\":" << n_core_hull
+                           << ",\"n_wm_voxels\":" << n_wm_voxels
+                           << ",\"n_fft_blocks\":" << n_fft_blocks
+                           << ",\"f_wm\":" << f_wm
+                           << ",\"f_blk\":" << f_blk
+                           << '}';
+                    else
+                        os << "motion_qc_valid=" << (valid ? 1 : 0) << '\n'
+                           << "motion_qc_hierarchy_ok=" << (hierarchy_ok ? 1 : 0) << '\n'
+                           << "motion_qc_has_motion_stripe=" << (has_motion_stripe ? 1 : 0) << '\n'
+                           << "motion_qc_score=" << motion_stripe_score << '\n'
+                           << "motion_qc_fold_ring=" << fold_ring << '\n'
+                           << "motion_qc_fold_fft=" << fold_fft << '\n'
+                           << "motion_qc_alt4_p95_pct=" << alt4_p95_pct << '\n'
+                           << "motion_qc_rpk80_top25=" << rpk80_top25 << '\n'
+                           << "motion_qc_edge_to_wm_grad=" << edge_to_wm_grad << '\n'
+                           << "motion_qc_cnr_pve=" << cnr_pve << '\n'
+                           << "motion_qc_mu_c=" << mu_c << '\n'
+                           << "motion_qc_mu_g=" << mu_g << '\n'
+                           << "motion_qc_mu_w=" << mu_w << '\n'
+                           << "motion_qc_sig_tied=" << sig_tied << '\n'
+                           << "motion_qc_n_core_hull=" << n_core_hull << '\n'
+                           << "motion_qc_n_wm_voxels=" << n_wm_voxels << '\n'
+                           << "motion_qc_n_fft_blocks=" << n_fft_blocks << '\n'
+                           << "motion_qc_f_wm=" << f_wm << '\n'
+                           << "motion_qc_f_blk=" << f_blk;
+                    tipl::out() << os.str();
+                };
+                if(!hierarchy_ok)
+                {
+                    emit_qc();
+                    continue;
+                }
+
+                // 2) Pure-T1w GM/WM interface boundary sharpness edge_to_wm_grad
+                {
+                    const float thr_cg = 0.5f*(mu_c+mu_g),thr_gw = 0.5f*(mu_g+mu_w);
+                    auto g08 = tipl::filter::normalized_smooth(tipl::image<3>(vb),bm_f,[](auto& I){tipl::filter::gaussian(I,1);});
+                    tipl::image<3,unsigned char> hi_gw(sp,0),lo_gw(sp,0),wm_e2(sp,0);
+                    for(size_t i = 0;i < sp.size();++i)
+                    {
+                        if(!e2_b[i])
+                            continue;
+                        if(g08[i] >= thr_gw)
+                            hi_gw[i] = 1;
+                        else if(g08[i] >= thr_cg)
+                            lo_gw[i] = 1;
+                        if(vb[i] >= thr_gw)
+                            wm_e2[i] = 1;
+                    }
+                    tipl::morphology::erosion(wm_e2);
+                    tipl::morphology::erosion(wm_e2);
+                    tipl::image<3,unsigned char> hi_dil(hi_gw),lo_dil(lo_gw);
+                    tipl::morphology::dilation(hi_dil);
+                    tipl::morphology::dilation(lo_dil);
+
+                    std::vector<float> g_iface,g_wm2;
+                    g_iface.reserve(n_bm/8);
+                    g_wm2.reserve(n_bm/6);
+                    for(tipl::pixel_index<3> p(sp);p < sp.size();++p)
+                    {
+                        const size_t i = p.index();
+                        const bool is_if = (hi_gw[i] && lo_dil[i]) || (lo_gw[i] && hi_dil[i]);
+                        if(!is_if && !wm_e2[i])
+                            continue;
+                        const float gm = 0.5f*float(tipl::gradient_at(g08,p).length());
+                        if(is_if)
+                            g_iface.push_back(gm);
+                        if(wm_e2[i])
+                            g_wm2.push_back(gm);
+                    }
+                    if(g_iface.size() > 100 && g_wm2.size() > 100)
+                    {
+                        const float med_if = tipl::median(g_iface.begin(),g_iface.end());
+                        const float med_w2 = tipl::median(g_wm2.begin(),g_wm2.end());
+                        if(med_w2 > 1.0e-5f)
+                            edge_to_wm_grad = med_if/med_w2;
+                    }
+                }
+                const float e2w = edge_to_wm_grad > 0.5f ? edge_to_wm_grad : 0.5f;
+
+                // 3) O(N) hole-free deep cerebral core envelope (5 mm closing + fill_holes + 7 mm inward peel)
+                tipl::image<3,unsigned char> core_hull(sp,0);
+                {
+                    const tipl::shape<3> pad_sp(sp.width()+16,sp.height()+16,sp.depth()+16);
+                    tipl::image<3> pad_f(pad_sp,0.0f);
+                    tipl::draw(bm_f,pad_f,tipl::vector<3,int>(8,8,8));
+                    tipl::filter::box(pad_f,4,2);
+                    tipl::image<3,unsigned char> closed_m;
+                    tipl::threshold(pad_f,closed_m,0.15f,1,0);
+                    tipl::morphology::fill_holes(closed_m);
+                    tipl::threshold(closed_m,pad_f,0,1.0f,0.0f);
+                    tipl::filter::box(pad_f,4,2);
+                    tipl::threshold(pad_f,closed_m,0.92f,1,0);
+                    tipl::crop(closed_m,core_hull,tipl::vector<3,int>(8,8,8),
+                               tipl::vector<3,int>(8+sp.width(),8+sp.height(),8+sp.depth()));
+                }
+                n_core_hull = int(tipl::sum(core_hull));
+                if(n_core_hull < 1000)
+                {
+                    emit_qc();
+                    continue;
+                }
+
+                // 4) Post-contrast mapping (GM -> 70, WM -> 100) + mask-normalized s35 & s60
+                tipl::image<3> v(sp,0.0f);
+                for(size_t i = 0;i < sp.size();++i)
+                    if(bm[i])
+                        v[i] = 70.0f+30.0f*(vb[i]-mu_g)/dw;
+                auto smooth_6p0 = [](auto& I){tipl::filter::box(I,6,2);tipl::filter::box(I,4,1);};
+                auto s35 = tipl::filter::normalized_smooth(tipl::image<3>(v),bm_f,[](auto& I){tipl::filter::box(I,3,3);});
+                auto s60 = tipl::filter::normalized_smooth(tipl::image<3>(v),bm_f,smooth_6p0);
+
+                // 5) Branch A: 20^3 -> 32^3 3D Hann-FFT shell-P80 directional spike ratio
+                {
+                    struct fft_plan_type
+                    {
+                        tipl::shape<3> fft_geo{fft_n,fft_n,fft_n};
+                        tipl::shape<3> win_geo{win_mm,win_mm,win_mm};
+                        tipl::fftn<3,float> fft3d{fft_geo};
+                        tipl::image<3> hann3{tipl::hann_window(win_geo)};
+                        std::array<std::vector<size_t>,9> shell_idx;
+                        std::vector<size_t> low_ray_idx;
+                        fft_plan_type(void):low_ray_idx(fft_geo.size(),0)
+                        {
+                            for(int kz_i = 0;kz_i < fft_n;++kz_i)
+                            {
+                                const int kz = kz_i <= fft_n/2 ? kz_i : kz_i-fft_n;
+                                for(int ky_i = 0;ky_i < fft_n;++ky_i)
+                                {
+                                    const int ky = ky_i <= fft_n/2 ? ky_i : ky_i-fft_n;
+                                    for(int kx = 0;kx <= fft_n/2;++kx)
+                                    {
+                                        const size_t idx = (size_t(kz_i)*fft_n+size_t(ky_i))*fft_n+size_t(kx);
+                                        const float km = std::hypot(float(kx),float(ky),float(kz));
+                                        int lkz = int(std::lround(0.52f*float(kz)));
+                                        int lky = int(std::lround(0.52f*float(ky)));
+                                        int lkx = int(std::lround(0.52f*float(kx)));
+                                        if(!lkz && !lky && !lkx)
+                                        {
+                                            if(std::abs(kz) >= std::abs(ky) && std::abs(kz) >= kx)
+                                                lkz = kz >= 0 ? 1 : -1;
+                                            else if(std::abs(ky) >= kx)
+                                                lky = ky >= 0 ? 1 : -1;
+                                            else
+                                                lkx = 1;
+                                        }
+                                        if(lkx < 0)
+                                        {
+                                            lkx = -lkx;
+                                            lky = -lky;
+                                            lkz = -lkz;
+                                        }
+                                        const int lkz_i = lkz >= 0 ? lkz : lkz+fft_n;
+                                        const int lky_i = lky >= 0 ? lky : lky+fft_n;
+                                        low_ray_idx[idx] = (size_t(lkz_i)*fft_n+size_t(lky_i))*fft_n+size_t(lkx);
+                                        for(int s = 0;s < 9;++s)
+                                        {
+                                            const float kb = float(s+3);
+                                            if(km >= kb-0.5f && km < kb+0.5f &&
+                                               !(kx == 0 && (kz < 0 || (kz == 0 && ky <= 0))))
+                                                shell_idx[s].push_back(idx);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    static const fft_plan_type plan;
+
+                    tipl::image<3> hull_soft;
+                    tipl::threshold(core_hull,hull_soft,0,1.0f,0.0f);
+                    tipl::filter::box(hull_soft,2,1);
+
+                    tipl::image<3> w_soft(sp,0.0f),hp(sp,0.0f);
+                    for(tipl::pixel_index<3> p(sp);p < sp.size();++p)
+                    {
+                        const size_t i = p.index();
+                        if(!bm[i])
+                            continue;
+                        hp[i] = v[i]-s60[i];
+                        if(sp.is_edge(p) || hull_soft[i] < 0.05f)
+                            continue;
+                        const float r35 = (s35[i]-74.0f)/12.0f;
+                        const float r60 = (s60[i]-76.0f)/10.0f;
+                        const float u35 = r35 < 0.0f ? 0.0f : (r35 > 1.0f ? 1.0f : r35);
+                        const float u60 = r60 < 0.0f ? 0.0f : (r60 > 1.0f ? 1.0f : r60);
+                        if(u35 <= 0.0f || u60 <= 0.0f)
+                            continue;
+                        const float g2 = (0.25f*tipl::gradient_at(s35,p).length2())/(3.2f*3.2f);
+                        w_soft[i] = hull_soft[i]*u35*u60*std::exp(-g2);
+                    }
+
+                    constexpr float min_sw = 0.22f*(0.5f*win_mm)*(0.5f*win_mm)*(0.5f*win_mm);
+                    std::vector<tipl::vector<3,int> > origins;
+                    for(int zs = 0;zs <= sp.depth()-win_mm;zs += step_mm)
+                        for(int ys = 0;ys <= sp.height()-win_mm;ys += step_mm)
+                            for(int xs = 0;xs <= sp.width()-win_mm;xs += step_mm)
+                                origins.emplace_back(xs,ys,zs);
+                    std::vector<float> blk_scores(origins.size(),-1.0f);
+                    tipl::par_for<tipl::ranged>(size_t(0),origins.size(),[&](size_t beg,size_t end)
+                    {
+                        std::vector<float> wt_loc(plan.win_geo.size()),sh_buf;
+                        tipl::image<3> patch_re(plan.fft_geo,0.0f),patch_im;
+                        for(size_t idx = beg;idx < end;++idx)
+                        {
+                            const int xs = origins[idx][0],ys = origins[idx][1],zs = origins[idx][2];
+                            double sw = 0.0,sp_sum = 0.0;
+                            size_t widx = 0;
+                            for(int dz = 0;dz < win_mm;++dz)
+                                for(int dy = 0;dy < win_mm;++dy)
+                                {
+                                    const size_t off = (size_t(zs+dz)*sp.height()+size_t(ys+dy))*sp.width()+size_t(xs);
+                                    for(int dx = 0;dx < win_mm;++dx,++widx)
+                                    {
+                                        const float wv = plan.hann3[widx]*w_soft[off+dx];
+                                        wt_loc[widx] = wv;
+                                        sw += double(wv);
+                                        sp_sum += double(wv*hp[off+dx]);
+                                    }
+                                }
+                            if(float(sw) < min_sw)
+                                continue;
+                            const float mean_p = float(sp_sum/sw);
+                            std::fill(patch_re.begin(),patch_re.end(),0.0f);
+                            widx = 0;
+                            for(int dz = 0;dz < win_mm;++dz)
+                                for(int dy = 0;dy < win_mm;++dy)
+                                {
+                                    const size_t src_off = (size_t(zs+dz)*sp.height()+size_t(ys+dy))*sp.width()+size_t(xs);
+                                    const size_t dst_off = (size_t(dz)*fft_n+size_t(dy))*fft_n;
+                                    for(int dx = 0;dx < win_mm;++dx,++widx)
+                                        patch_re[dst_off+dx] = wt_loc[widx]*(hp[src_off+dx]-mean_p);
+                                }
+                            plan.fft3d.apply(patch_re,patch_im);
+                            const auto P = tipl::power_spectrum(patch_re,patch_im);
+                            float best_rpk80 = 0.0f;
+                            for(int s = 1;s < 9;++s)
+                            {
+                                const auto& sidx = plan.shell_idx[s];
+                                if(sidx.size() < 8)
+                                    continue;
+                                sh_buf.resize(sidx.size());
+                                float max_p_rpk = 0.0f;
+                                for(size_t j = 0;j < sidx.size();++j)
+                                {
+                                    const size_t kidx = sidx[j];
+                                    const float pv = P[kidx],p_low = P[plan.low_ray_idx[kidx]];
+                                    sh_buf[j] = pv;
+                                    if(pv > 1.15f*p_low)
+                                    {
+                                        const float pv_eff = pv*((pv-p_low)/(pv+1.0e-6f));
+                                        if(pv_eff > max_p_rpk)
+                                            max_p_rpk = pv_eff;
+                                    }
+                                }
+                                const float ratio = max_p_rpk/(float(tipl::percentile(sh_buf.begin(),sh_buf.end(),80.0))+1.0e-5f);
+                                if(ratio > best_rpk80)
+                                    best_rpk80 = ratio;
+                            }
+                            blk_scores[idx] = best_rpk80;
+                        }
+                    });
+                    std::vector<float> blk_rpk80;
+                    blk_rpk80.reserve(origins.size());
+                    for(float sc : blk_scores)
+                        if(sc >= 0.0f)
+                            blk_rpk80.push_back(sc);
+                    n_fft_blocks = int(blk_rpk80.size());
+                    if(blk_rpk80.size() >= 4)
+                        rpk80_top25 = float(tipl::top_mean(blk_rpk80.begin(),blk_rpk80.end(),0.25));
+                }
+
+                // 6) Branch B: 9-direction 18 mm wide-sheet 4-alternating-transition P95 on deep pure-WM mask M
+                {
+                    auto s1 = tipl::filter::normalized_smooth(tipl::image<3>(v),bm_f,[](auto& I){tipl::filter::gaussian(I,1);});
+                    tipl::image<3,unsigned char> csf_guard(sp,0);
+                    for(size_t i = 0;i < sp.size();++i)
+                        if(bm[i] && s1[i] < 58.0f)
+                            csf_guard[i] = 1;
+                    tipl::morphology::morphology_by_radius<true>(csf_guard,2);
+
+                    tipl::image<3,unsigned char> M(sp,0);
+                    int nM = 0;
+                    for(float thr : {89.0f,87.0f})
+                    {
+                        std::fill(M.begin(),M.end(),0);
+                        nM = 0;
+                        for(tipl::pixel_index<3> p(sp);p < sp.size();++p)
+                        {
+                            const size_t i = p.index();
+                            if(core_hull[i] && bm[i] && !csf_guard[i] && !sp.is_edge(p) &&
+                               s35[i] >= thr && s60[i] >= thr &&
+                               0.25f*tipl::gradient_at(s35,p).length2() <= 9.0f)
+                            {
+                                M[i] = 1;
+                                ++nM;
+                            }
+                        }
+                        if(nM >= 1800)
+                            break;
+                    }
+                    n_wm_voxels = nM;
+                    if(nM >= 100)
+                    {
+                        tipl::image<3> mf;
+                        tipl::threshold(M,mf,0,1.0f,0.0f);
+                        auto base6 = tipl::filter::normalized_smooth(tipl::image<3>(v),mf,smooth_6p0);
+                        tipl::image<3> res_m(sp,0.0f),alt_best(sp,0.0f);
+                        for(size_t i = 0;i < sp.size();++i)
+                            if(M[i])
+                                res_m[i] = v[i]-base6[i];
+
+                        auto eval_5pt = [&](const tipl::image<3>& num,const tipl::image<3>& den,float thr_d,const int dir[4])
+                        {
+                            tipl::image<3,unsigned char> ok_d(sp,0);
+                            tipl::image<3> p_slab(sp,0.0f);
+                            for(size_t i = 0;i < sp.size();++i)
+                            {
+                                ok_d[i] = (M[i] && den[i] >= thr_d) ? 1 : 0;
+                                if(den[i] > 1.0e-3f)
+                                    p_slab[i] = num[i]/den[i];
+                            }
+                            const ptrdiff_t sx = 1,sy = sp.width(),sz_p = sp.plane_size();
+                            for(int h = 1;h <= dir[3];++h)
+                            {
+                                const int pad = 2*h+1;
+                                if(2*pad >= sp.width() || 2*pad >= sp.height() || 2*pad >= sp.depth())
+                                    continue;
+                                const ptrdiff_t step = ptrdiff_t(h*dir[2])*sz_p+ptrdiff_t(h*dir[1])*sy+ptrdiff_t(h*dir[0])*sx;
+                                const ptrdiff_t step2 = 2*step;
+                                for(int z = pad;z < sp.depth()-pad;++z)
+                                    for(int y = pad;y < sp.height()-pad;++y)
+                                    {
+                                        const size_t base = size_t(z)*size_t(sz_p)+size_t(y)*size_t(sy);
+                                        for(int x = pad;x < sp.width()-pad;++x)
+                                        {
+                                            const ptrdiff_t i = ptrdiff_t(base+size_t(x));
+                                            if(!ok_d[i] || !ok_d[i-step2] || !ok_d[i-step] || !ok_d[i+step] || !ok_d[i+step2])
+                                                continue;
+                                            const float d0 = p_slab[i-step2]-p_slab[i-step];
+                                            const float d1 = p_slab[i-step]-p_slab[i];
+                                            const float d2 = p_slab[i]-p_slab[i+step];
+                                            const float d3 = p_slab[i+step]-p_slab[i+step2];
+                                            float a1 = d0 < -d1 ? d0 : -d1;
+                                            if(d2 < a1) a1 = d2;
+                                            if(-d3 < a1) a1 = -d3;
+                                            float a2 = -d0 < d1 ? -d0 : d1;
+                                            if(-d2 < a2) a2 = -d2;
+                                            if(d3 < a2) a2 = d3;
+                                            const float best = a1 > a2 ? a1 : a2;
+                                            if(best > alt_best[i])
+                                                alt_best[i] = best;
+                                        }
+                                    }
+                            }
+                        };
+
+                        const int pdirs[3][4] = {{0,0,1,5},{0,1,0,5},{1,0,0,5}};
+                        const tipl::vector<3,int> tan_r8[3] = {{8,8,0},{8,0,8},{0,8,8}};
+                        const tipl::vector<3,int> tan_r6[3] = {{6,6,0},{6,0,6},{0,6,6}};
+                        for(int ax = 0;ax < 3;++ax)
+                        {
+                            tipl::image<3> num(res_m),den(mf);
+                            tipl::filter::box(num,tan_r8[ax],2);tipl::filter::box(num,tan_r6[ax],1);
+                            tipl::filter::box(den,tan_r8[ax],2);tipl::filter::box(den,tan_r6[ax],1);
+                            eval_5pt(num,den,0.25f,pdirs[ax]);
+                        }
+
+                        std::array<float,9> wk2{};
+                        float w2_sum = 0.0f;
+                        for(int k = -4;k <= 4;++k)
+                            w2_sum += (wk2[k+4] = std::exp(-0.5f*(float(k)/3.5f)*(float(k)/3.5f)));
+                        const tipl::vector<3,int> diag_r8[3] = {{0,0,8},{0,8,0},{8,0,0}};
+                        const tipl::vector<3,int> diag_r6[3] = {{0,0,6},{0,6,0},{6,0,0}};
+                        const int d_pairs[3][2][7] = {
+                            {{1,1,0,4,-1,1,0},{-1,1,0,4,-1,-1,0}},
+                            {{1,0,1,4,-1,0,1},{-1,0,1,4,-1,0,-1}},
+                            {{0,1,1,4,0,-1,1},{0,-1,1,4,0,-1,-1}}
+                        };
+                        for(int pg = 0;pg < 3;++pg)
+                        {
+                            tipl::image<3> num1(res_m),den1(mf);
+                            tipl::filter::box(num1,diag_r8[pg],2);tipl::filter::box(num1,diag_r6[pg],1);
+                            tipl::filter::box(den1,diag_r8[pg],2);tipl::filter::box(den1,diag_r6[pg],1);
+                            for(int sub = 0;sub < 2;++sub)
+                            {
+                                const int* dp = d_pairs[pg][sub];
+                                tipl::image<3> num(sp,0.0f),den(sp,0.0f);
+                                if(sp.width() > 8 && sp.height() > 8 && sp.depth() > 8)
+                                {
+                                    const ptrdiff_t st2 = (ptrdiff_t(dp[6])*sp.height()+ptrdiff_t(dp[5]))*sp.width()+ptrdiff_t(dp[4]);
+                                    for(int z = 4;z < sp.depth()-4;++z)
+                                        for(int y = 4;y < sp.height()-4;++y)
+                                        {
+                                            const size_t base = (size_t(z)*sp.height()+size_t(y))*sp.width();
+                                            for(int k = -4;k <= 4;++k)
+                                            {
+                                                const float w = wk2[k+4];
+                                                const float* sn = num1.data()+ptrdiff_t(base)+ptrdiff_t(k)*st2;
+                                                const float* sd = den1.data()+ptrdiff_t(base)+ptrdiff_t(k)*st2;
+                                                for(int x = 4;x < sp.width()-4;++x)
+                                                {
+                                                    num[base+size_t(x)] += w*sn[x];
+                                                    den[base+size_t(x)] += w*sd[x];
+                                                }
+                                            }
+                                        }
+                                }
+                                eval_5pt(num,den,0.25f*w2_sum,dp);
+                            }
+                        }
+
+                        std::vector<float> wm_alt;
+                        wm_alt.reserve(size_t(nM));
+                        for(size_t i = 0;i < sp.size();++i)
+                            if(M[i])
+                                wm_alt.push_back(alt_best[i]);
+                        alt4_p95_pct = float(tipl::percentile(wm_alt.begin(),wm_alt.end(),95.0))/30.0f*100.0f;
+                    }
+                }
+
+                // 7) Brain-size-invariant WM volume support & dimensionless population fold score
+                const float exp_wm = 0.22f*float(n_core_hull) > 800.0f ? 0.22f*float(n_core_hull) : 800.0f;
+                const float exp_blk = float(n_core_hull)/1850.0f > 10.0f ? float(n_core_hull)/1850.0f : 10.0f;
+                f_wm = float(n_wm_voxels)/exp_wm < 1.0f ? float(n_wm_voxels)/exp_wm : 1.0f;
+                f_blk = float(n_fft_blocks)/exp_blk < 1.0f ? float(n_fft_blocks)/exp_blk : 1.0f;
+                fold_ring = ((alt4_p95_pct*std::sqrt(f_wm))/e2w)/pop_med_u_ring;
+                fold_fft = ((std::sqrt(rpk80_top25 > 0.0f ? rpk80_top25 : 0.0f)*std::sqrt(f_blk))/e2w)/pop_med_u_fft;
+                motion_stripe_score = fold_ring > fold_fft ? fold_ring : fold_fft;
+                emit_qc();
                 continue;
             }
             if(cmd == "info")
