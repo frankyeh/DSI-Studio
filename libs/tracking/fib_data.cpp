@@ -2156,7 +2156,7 @@ bool fib_data::map_to_mni(bool background)
 
     auto lambda = [this,output_file_name]()
     {
-        bool& aborted = async_mapping ? mapping_abort : tipl::prog_aborted; // a background run must not abort or be aborted by other progress
+        std::atomic<bool>& aborted = async_mapping ? mapping_abort.val : tipl::prog_aborted; // a background run must not abort or be aborted by other progress
         prog = 1;
         tipl::reg::mm_reg<tipl::out> reg;
         reg.linear_param.search_count = search_count;
@@ -2214,7 +2214,12 @@ bool fib_data::map_to_mni(bool background)
             return;
         prog = 3;
 
-        reg.nonlinear_reg(aborted);
+        if(!reg.nonlinear_reg(aborted))
+        {
+            error_msg = reg.error_msg;
+            aborted = true;
+            return;
+        }
         if((R2 = tipl::max_value(reg.r)) < 0.3f)
         {
             error_msg = "poor registration result.";

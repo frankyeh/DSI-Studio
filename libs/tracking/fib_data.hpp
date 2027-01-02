@@ -253,7 +253,14 @@ public:
     int prog = 0;
     bool async_mapping = false;                 // map_to_mni starts normalization in the background and returns at once (tracking window)
     bool mapping_running = false;
-    bool mapping_abort = false;                 // stops a background normalization (window closed)
+    struct atomic_bool_flag {
+        std::atomic<bool> val{false};
+        atomic_bool_flag() = default;
+        atomic_bool_flag(const atomic_bool_flag&) noexcept {}
+        atomic_bool_flag& operator=(const atomic_bool_flag&) noexcept {val.store(false,std::memory_order_relaxed);return *this;}
+        bool operator=(bool v) noexcept {val.store(v,std::memory_order_relaxed);return v;}
+        operator bool() const noexcept {return val.load(std::memory_order_relaxed);}
+    } mapping_abort;                            // stops a background normalization (window closed)
     tipl::image<3,tipl::vector<3,float> > s2t,t2s;
     float R2 = 1.0f;
     unsigned int search_count = 16;

@@ -497,7 +497,22 @@ void RegToolBox::on_timer()
         ui->run_reg->show();
         ui->run_reg->setText("re-run");
         flash = true;
-        tipl::out() << "registration completed";
+        try
+        {
+            thread.join();
+            if(!reg.error_msg.empty())
+                tipl::error() << reg.error_msg;
+            else
+                tipl::out() << "registration completed";
+        }
+        catch(const std::exception& e)
+        {
+            tipl::error() << e.what();
+        }
+        catch(...)
+        {
+            tipl::error() << "registration failed";
+        }
     }
     on_rb_switch_clicked();
 }
@@ -529,9 +544,11 @@ void RegToolBox::on_run_reg_clicked()
         J[1].clear();
         reg.to2from.clear();
         reg.from2to.clear();
+        reg.error_msg.clear();
         thread.run([this](void){
             reg.linear_reg(thread.terminated);
-            reg.nonlinear_reg(thread.terminated);
+            if(!reg.nonlinear_reg(thread.terminated) && reg.to2from.empty())
+                return;
             size_t modality_count = 0;
             for(size_t i = 0;i < reg.I.size();++i)
                 if(!reg.I[i].empty() && !reg.It[i].empty())

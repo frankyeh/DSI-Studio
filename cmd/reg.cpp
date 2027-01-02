@@ -387,7 +387,8 @@ int reg(tipl::program_option<tipl::out>& po)
     r.param.speed = po.get("speed",r.param.speed);
     r.param.smoothing = po.get("smoothing",r.param.smoothing);
     r.param.min_dimension = po.get("min_dimension",r.param.min_dimension);
-    r.nonlinear_reg(tipl::prog_aborted);
+    if(!r.nonlinear_reg(tipl::prog_aborted))
+        return tipl::error() << r.error_msg,1;
     if(po.has("output_mapping") && !save_warping(r,po.get("output_mapping")))
         return tipl::error() << r.error_msg,1;
     if(!save_warping<true>(r,s2t,po.get("output")) ||

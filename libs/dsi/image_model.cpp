@@ -149,7 +149,8 @@ bool src_data::warp_b0_to_image(tipl::reg::mm_reg<tipl::out>& r)
             r.J[0].swap(r.J[1]);
             r.I[0].swap(r.I[1]);
         }
-        r.nonlinear_reg(tipl::prog_aborted);
+        if(!r.nonlinear_reg(tipl::prog_aborted))
+            return error_msg = r.error_msg,false;
         return true;
     }))
         return false;
@@ -288,8 +289,8 @@ bool src_data::correct_distortion_by_t1w(const std::string& t1w_filename,float t
         return p.run(1,[&](auto&)
         {
             r.linear_reg(tipl::prog_aborted);
-            if(nonlinear)
-                r.nonlinear_reg(tipl::prog_aborted);
+            if(nonlinear && !r.nonlinear_reg(tipl::prog_aborted))
+                return error_msg = r.error_msg,false;
             return true;
         });
     };
@@ -469,7 +470,8 @@ bool src_data::check_b_table(bool use_template)
         if(!prog.run(1,[&](auto&)
         {
             reg.linear_reg(tipl::prog_aborted);
-            reg.nonlinear_reg(tipl::prog_aborted);
+            if(!reg.nonlinear_reg(tipl::prog_aborted))
+                return error_msg = reg.error_msg,false;
             return true;
         }))
         {

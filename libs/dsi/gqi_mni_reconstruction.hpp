@@ -90,11 +90,12 @@ public:
                 if((voxel.R2 = tipl::max_value(reg.r)) < 0.4f)
                     tipl::warning() << "poor registration found in linear registration. Please check image quality or orientation. consider using manual alignment.";
 
-                reg.nonlinear_reg(tipl::prog_aborted);
+                if(!reg.nonlinear_reg(tipl::prog_aborted))
+                    return false;
                 ++p;
                 return true;
             }))
-                throw std::runtime_error("reconstruction canceled");
+                throw std::runtime_error(reg.error_msg.empty() ? "reconstruction canceled" : reg.error_msg);
 
             voxel.R2 = reg.r[1]*reg.r[1];
             tipl::out() << "nonlinear R2: " << voxel.R2 << std::endl;

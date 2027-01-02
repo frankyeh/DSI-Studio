@@ -70,7 +70,8 @@ int fmri_db(tipl::program_option<tipl::out>& po)
     r.IR = trans;
     r.match_resolution(true);
     r.linear_reg(tipl::prog_aborted);
-    r.nonlinear_reg(tipl::prog_aborted);
+    if(!r.nonlinear_reg(tipl::prog_aborted))
+        return tipl::error() << r.error_msg,1;
     if(tipl::prog_aborted)
         return tipl::error() << "aborted",1;
     const float R2 = r.r[0]*r.r[0]; // r squared, as QSDR saves R2

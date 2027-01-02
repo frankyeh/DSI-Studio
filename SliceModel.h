@@ -130,7 +130,7 @@ public:
 public:
     std::shared_ptr<std::thread> thread;
     tipl::affine_param<float> arg_min;
-    bool terminated = true;
+    std::atomic<bool> terminated{true};
     std::atomic_bool running = false;
     void terminate(void);
     void wait(void);
